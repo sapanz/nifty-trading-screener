@@ -84,12 +84,12 @@ def leader_signals(lead: dict, frames: dict[str, pd.DataFrame]) -> list[dict]:
 
 
 def sma_signals(sma: dict, asof: str) -> list[dict]:
-    """The F&O-futures preset's signals of today's candle: daily, long, sector support, default volume, clear uptrend, F&O stock."""
+    """The F&O-futures preset's signals of today's candle: daily, long, sector support, default volume, clear uptrend, weekly average rising, F&O stock."""
     vol = (sma.get("defaults") or {}).get("D", 1.5)
     out = []
     for r in sma.get("rows", []):
         if r["tf"] == "D" and r.get("side", "long") == "long" and r["fo"] and r["sector_ok"] and r["vr"] is not None and r["vr"] >= vol and r["signal_date"] == asof and r["age"] == 0 \
-                and r.get("trend") is not None and r["trend"] >= sma.get("clear_percentile", ss.CLEAR_PERCENTILE):
+                and r.get("trend") is not None and r["trend"] >= sma.get("clear_percentile", ss.CLEAR_PERCENTILE) and r.get("w30up", 1) == 1:
             out.append({"strat": "S", "sym": r["symbol"], "sig": r["signal_date"], "trend": r["trend"], "vr": r["vr"], "close": r["price"],
                         "plan": {"entry": r["entry"], "stop": r["stop"], "target": r["target"], "rr": r["rr"], "risk_pct": r["risk_pct"]}})
     return out

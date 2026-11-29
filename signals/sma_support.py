@@ -99,9 +99,13 @@ def _plan(entry: float, stop: float, wH: np.ndarray, wL: np.ndarray, w: int, sid
     return {"target": float(target), "target_kind": kind, "risk_pct": risk / entry * 100, "reward_pct": (1 - target / entry) * 100, "rr": (entry - target) / risk}
 
 
-def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str = "long") -> list[dict]:
+W_SMA_UP_WEEKS = 4                  # "the weekly average is rising": higher than this many weeks earlier, as of the last completed week
+
+
+def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str = "long", weekly_up: int = 0) -> list[dict]:
     """Every candle on the rising (falling) average in the stock's history: the signal candle's index `i` in daily bars (`w` the weekly bar before it, for the
-    resistance / support lookup), its `date`, the planned trigger price `entry` (above its high / below its low), `stop`, target, the volume ratio `vr`, and whether the sector supported it. Nothing looks ahead."""
+    resistance / support lookup), its `date`, the planned trigger price `entry` (above its high / below its low), `stop`, target, the volume ratio `vr`, and whether the sector supported it. Nothing looks ahead.
+    A daily signal carries `w30up` (the weekly 30 SMA is rising, 1 / 0, None when it cannot be told); `weekly_up` > 0 drops the daily bullish signals where it is not (the page filters on the flag instead)."""
     cfg = TF[tf]
     long = side == "long"
     if df is None or len(df) < 260:
@@ -131,6 +135,7 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
     if tf == "D":
         sma, sma50 = pd.Series(C).rolling(n).mean().to_numpy(), pd.Series(C).rolling(50).mean().to_numpy()
         wk_of = np.searchsorted(wdates.values, dates.values, side="left") - 1             # the last week that closed before each session's own week
+        w30 = pd.Series(wC).rolling(30).mean().to_numpy()
         for t in range(60, len(C)):
             s = sma[t]
             if np.isnan(sma[t - sb]) or np.isnan(sma50[t]):
@@ -138,6 +143,10 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             trend = (s > sma50[t] and C[t] > sma50[t]) if long else (s < sma50[t] and C[t] < sma50[t])
             if not (rising(s, sma[t - up_n], sma[t - sb]) and trend and candle_ok(O[t], H[t], L[t], C[t], s)):
                 continue
+            w = int(wk_of[t])
+            up = None if w - W_SMA_UP_WEEKS < 0 or np.isnan(w30[w - W_SMA_UP_WEEKS]) or np.isnan(w30[w]) else int(w30[w] > w30[w - W_SMA_UP_WEEKS])
+            if long and weekly_up and not (w - weekly_up >= 0 and not np.isnan(w30[w - weekly_up]) and w30[w] > w30[w - weekly_up]):
+                continue                                                                      # (optional hard filter)
             entry, stop = trigger(H[t], L[t])
             if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:
                 continue
@@ -146,7 +155,7 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
                 continue
             base = V[t - 20:t].mean() if t >= 20 else np.nan
             out.append({"tf": "D", "side": side, "i": t, "w": int(wk_of[t]), "date": dates[t], "sma": float(s), "slope": float((s / sma[t - sb] - 1) * 100), "gap50": float((s / sma50[t] - 1) * 100),
-                        "ret60": float((C[t] / C[t - 60] - 1) * 100), "entry": entry,
+                        "ret60": float((C[t] / C[t - 60] - 1) * 100), "w30up": up, "entry": entry,
                         "stop": stop, **pl, "vr": float(V[t] / base) if base and base > 0 else None,
                         "sector_ok": _asof(sector_flag, dates[t])})
     else:
@@ -297,7 +306,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                         "symbol": symbol, "fo": symbol in fo, "sector": sec, "tf": tf, "side": side, "status": r["status"], "age": r["age"], "signal_date": r["date"].strftime("%Y-%m-%d"),
                         "price": round(r["price"], 2), "sma": round(r["sma"], 2), "slope": round(r["slope"], 1), "entry": round(r["entry"], 2), "stop": round(r["stop"], 2),
                         "target": round(r["target"], 2), "target_kind": r["target_kind"], "risk_pct": round(r["risk_pct"], 2), "reward_pct": round(r["reward_pct"], 2), "rr": round(r["rr"], 2),
-                        "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags, "trend": trend_rank(r, tables) if tf == "D" and side == "long" and tables else None,
+                        "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags, "trend": trend_rank(r, tables) if tf == "D" and side == "long" and tables else None, "w30up": r.get("w30up") if tf == "D" else None,
                         "reason": reason(r, cfg),
                         "candles": {"d": [d.strftime("%Y-%m-%d") for d in pd.DatetimeIndex(bars.index).normalize()], "c": [[round(float(x), 2) for x in row] for row in bars[["open", "high", "low", "close"]].to_numpy()],
                                     "sma": [None if np.isnan(v) else round(float(v), 2) for v in avg]}})
@@ -308,7 +317,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
 
 EPOCH = pd.Timestamp("2000-01-01")
 HIST_MIN_VOLUME = 1.0                       # the backtest list keeps the trades whose volume was at least this multiple of the 20-day (20-week) average
-HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "tr", "sl"]
+HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "tr", "sl", "wu"]
 HIST_OUT = ["stop", "target", "time"]
 
 
@@ -316,7 +325,7 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
     """The backtest list for the page: every closed trade of the rules (both sides and timeframes, shorts for F&O stocks only) whose volume was at least
     HIST_MIN_VOLUME x its average, as compact rows - the symbol's index in `symbols`, tf (0 daily / 1 weekly), side (0 long / 1 short), the signal / entry /
     exit dates as days since 2000-01-01, the entry, stop, target and exit prices, the exit reason (0 stop / 1 target / 2 time), the net % (costs in), the R, the volume
-    ratio, the sector flag, `tr` (the trend rank 0-100 of a daily long trade, -1 for the others) and `sl` (how far the average moved over its slope window, in %, negative for a bearish signal). The sector, volume and trend filters of the page then work on it."""
+    ratio, the sector flag, `tr` (the trend rank 0-100 of a daily long trade, -1 for the others) `sl` (how far the average moved over its slope window, in %, negative for a bearish signal) and `wu` (1 when the weekly 30 SMA was rising at a daily signal, 0 when not, -1 for the weekly timeframe / unknown). The sector, volume and trend filters of the page then work on it."""
     flags = sector_flags(frames, sectors)
     tables = tables if tables is not None else collect_trend_tables(frames, sectors)
     symbols, rows = [], []
@@ -338,7 +347,8 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                     pct, r = pct_and_r(tr, sig)
                     mine.append([0, 0 if tf == "D" else 1, 0 if side == "long" else 1, day(sig["date"]), day(dates[tr["entry_i"]]), round(tr["entry"], 2), round(sig["stop"], 2),
                                  round(sig["target"], 2), day(dates[tr["exit_i"]]), round(tr["exit"], 2), HIST_OUT.index(tr["reason"]), round(pct, 2), round(r, 2),
-                                 round(sig["vr"], 2), int(bool(sig["sector_ok"])), trend_rank(sig, tables) if tf == "D" and side == "long" and tables else -1, round(sig["slope"], 2)])
+                                 round(sig["vr"], 2), int(bool(sig["sector_ok"])), trend_rank(sig, tables) if tf == "D" and side == "long" and tables else -1, round(sig["slope"], 2),
+                                 -1 if sig.get("w30up") is None else sig["w30up"]])
         if mine:
             symbols.append(symbol)
             rows += [[len(symbols) - 1] + m[1:] for m in mine]

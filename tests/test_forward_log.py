@@ -172,6 +172,7 @@ def test_sma_signals_are_only_todays_fo_clear_uptrend_candles():
     sma = {"defaults": {"D": 1.5, "W": 1.2}, "clear_percentile": 80, "rows": [row, {**row, "symbol": "B", "fo": False}, {**row, "symbol": "C", "trend": 50}, {**row, "symbol": "D", "vr": 1.0},
                                                                               {**row, "symbol": "E", "age": 1}, {**row, "symbol": "F", "sector_ok": False}, {**row, "symbol": "G", "tf": "W"}]}
     assert [s["sym"] for s in fl.sma_signals(sma, "2026-11-23")] == ["A"]
+    assert not fl.sma_signals({**sma, "rows": [{**row, "w30up": 0}]}, "2026-11-23") and fl.sma_signals({**sma, "rows": [{**row, "w30up": 1}]}, "2026-11-23")      # the weekly average must be rising
 
 
 def test_the_build_script_wires_the_log_without_overwriting_an_unreadable_ledger():

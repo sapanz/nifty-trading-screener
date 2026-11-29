@@ -268,7 +268,7 @@ def test_daily_long_signals_carry_the_trend_measures_and_the_files_carry_the_ran
     assert sig["gap50"] > 0 and sig["ret60"] > 0 and sig["slope"] >= 1.0
     hist = ss.history(frames, {"A": "Up", "B": "Up"}, {"A"})
     col = {k: i for i, k in enumerate(hist["cols"])}
-    assert hist["cols"][-2:] == ["tr", "sl"] and all((r[col["tr"]] >= 0) == (r[col["tf"]] == 0 and r[col["side"]] == 0) for r in hist["rows"])
+    assert hist["cols"][-3:] == ["tr", "sl", "wu"] and all((r[col["tr"]] >= 0) == (r[col["tf"]] == 0 and r[col["side"]] == 0) for r in hist["rows"])
     c2 = _uptrend_with_a_pullback(330)
     o2, h2, l2 = list(np.r_[c2[0], c2[:-1]]), [x * 1.003 for x in c2], [x * 0.997 for x in c2]
     sma2 = pd.Series(c2).rolling(21).mean().to_numpy()
@@ -297,3 +297,28 @@ def test_backtest_page_sorts_by_volume_slope_trend_and_has_the_slope_column():
     for value in ("vr", "slope", "trend", "rr", "risk"):
         assert f'<option value="{value}"' in sel
     assert "Math.abs(b[C.sl] || 0)" in page and "Math.abs(b.slope) - Math.abs(a.slope)" in page          # steepest = the largest move either way (a bearish average falls)
+
+
+def test_daily_signals_say_whether_the_weekly_30_sma_is_rising_and_the_hard_filter_is_optional():
+    def stock(shape):
+        c = list(100 * 1.004 ** np.arange(330)) if shape == "up" else list(100 * 1.004 ** np.arange(330)[::-1])
+        o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
+        t = 300
+        sma = pd.Series(c).rolling(21).mean().to_numpy()
+        o[t], c[t], l[t], h[t] = sma[t] * 1.006, sma[t] * 1.016, sma[t] * 1.004, sma[t] * 1.02
+        return _frame(c, o, h, l, vol=[1e6] * 330), t
+    up, t = stock("up")
+    sig = [x for x in ss.signals(up, "D", None, "long") if x["i"] == t]
+    assert sig and sig[0]["w30up"] == 1                                                   # a steady climb has a rising weekly average
+    assert [x for x in ss.signals(up, "D", None, "long", weekly_up=4) if x["i"] == t]    # the optional hard filter keeps it
+    assert all(x["w30up"] is None for x in ss.signals(up, "W", None, "long"))
+
+
+def test_page_filters_the_live_list_and_the_backtest_on_the_weekly_average_and_the_preset_uses_it():
+    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    assert 'id="smaW30"' in page and "r.w30up === 1" in page and "r[C.wu] === 1" in page
+    assert 'smaTrend: "clear", smaW30: "up", smaFo: true' in page                                    # the F&O futures preset needs it
+    import re
+    label = page[page.index('id="smaW30Lbl"'):page.index('id="smaFo"')]
+    shown = " ".join(re.findall(r">([^<]+)<", label)) + " " + re.search(r'aria-label="([^"]*)"', label).group(1)
+    assert "21" not in shown and "30" not in shown                                                  # no averaging period is shown on the page
