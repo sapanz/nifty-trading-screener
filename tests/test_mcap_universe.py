@@ -53,7 +53,7 @@ def test_the_page_limit_holds(monkeypatch):
 
 def test_the_query_the_build_sends_and_the_workflow_that_carries_the_login():
     root = Path(__file__).resolve().parent.parent
-    assert config.MCAP_SCREEN_QUERY == "Market Capitalization > 10000" and config.MCAP_MIN_SYMBOLS >= 100
+    assert config.MCAP_SCREEN_QUERY == "Market Capitalization > 5000" and config.MCAP_MIN_SYMBOLS >= 100
     wf = (root / ".github" / "workflows" / "dashboard_setups.yml").read_text()
     assert "SCREENER_EMAIL" in wf and "SCREENER_PASSWORD" in wf
     build = (root / "scripts" / "build_dashboard_setups.py").read_text()

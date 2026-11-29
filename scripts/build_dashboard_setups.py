@@ -225,19 +225,20 @@ def main() -> None:
         logger.warning("Forward log skipped - the saved ledger could not be read, so it is left as it is (%s)", exc)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Forward log failed: %s", exc)
-    try:                                                                  # research only (nothing published): the weekly range breakout, the old rule against the live one, F&O against the other stocks
-        new_rep = price_action_model.kind_report(collected[1], "range", fo)
-        for label, kw in (("21+ weeks, volume >= 2x, no trend check (rule of 26 Nov 2026)", dict(rng_sma_weeks=0, range_max_width=0.25)),
-                          ("21+ weeks, volume >= 2x, weekly SMA rising, box up to 25% tall", dict(range_max_width=0.25)),
-                          ("8+ weeks, volume >= 4x, no trend check, box up to 20% tall", dict(rng_min_weeks=8, rng_min_vol=4.0, rng_sma_weeks=0)),
-                          ("two tiers: live rule OR 8-20 weeks with volume >= 4x (no trend check on the second)", dict(rng_short_weeks=8)),
-                          ("13+ weeks, volume >= 2x, weekly SMA rising, box up to 20% tall", dict(rng_min_weeks=13)),
-                          ("8+ weeks, no volume check, no trend check, box up to 25% (old rule)", dict(rng_min_weeks=8, rng_min_vol=0.0, rng_sma_weeks=0, range_max_width=0.25))):
-            ev_x, _ = price_action_model.collect(frames, p=price_action.Params(**kw))
-            logger.info("Range breakout research - %s: %s", label, json.dumps(price_action_model.kind_report(ev_x, "range", fo)))
-        logger.info("Range breakout research - %s: %s", "live rule (21+ weeks, volume >= 2x, weekly SMA rising, box up to 20% tall)", json.dumps(new_rep))
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Range breakout research failed: %s", exc)
+    if os.environ.get("RANGE_RESEARCH"):                                  # research only (nothing published), off unless the run asks for it (several minutes a variant on the whole universe)
+      try:                                                                # the weekly range breakout: variants of the rule, F&O against the other stocks
+          new_rep = price_action_model.kind_report(collected[1], "range", fo)
+          for label, kw in (("21+ weeks, volume >= 2x, no trend check (rule of 26 Nov 2026)", dict(rng_sma_weeks=0, range_max_width=0.25)),
+                            ("21+ weeks, volume >= 2x, weekly SMA rising, box up to 25% tall", dict(range_max_width=0.25)),
+                            ("8+ weeks, volume >= 4x, no trend check, box up to 20% tall", dict(rng_min_weeks=8, rng_min_vol=4.0, rng_sma_weeks=0)),
+                            ("two tiers: live rule OR 8-20 weeks with volume >= 4x (no trend check on the second)", dict(rng_short_weeks=8)),
+                            ("13+ weeks, volume >= 2x, weekly SMA rising, box up to 20% tall", dict(rng_min_weeks=13)),
+                            ("8+ weeks, no volume check, no trend check, box up to 25% (old rule)", dict(rng_min_weeks=8, rng_min_vol=0.0, rng_sma_weeks=0, range_max_width=0.25))):
+              ev_x, _ = price_action_model.collect(frames, p=price_action.Params(**kw))
+              logger.info("Range breakout research - %s: %s", label, json.dumps(price_action_model.kind_report(ev_x, "range", fo)))
+          logger.info("Range breakout research - %s: %s", "live rule (21+ weeks, volume >= 2x, weekly SMA rising, box up to 20% tall)", json.dumps(new_rep))
+      except Exception as exc:  # noqa: BLE001
+          logger.warning("Range breakout research failed: %s", exc)
     # The backtest view: past setups by year, and each stock's daily candles in its own file (the page loads one when a row is opened).
     hist_dir = OUT_DIR / "setups_hist"
     (hist_dir / "c").mkdir(parents=True, exist_ok=True)
