@@ -221,7 +221,7 @@ def test_board_rows_carry_the_three_context_blocks():
     assert payload["context"]["calendar"] is True and len(payload["context"]["macro"]) == 5 and set(payload["context"]["sectors"]) <= set(sectors.values())
     assert payload["setups"], "the walks should give at least one setup"
     for r in payload["setups"]:
-        assert r["macro"]["verdict"] in ("supportive", "mixed", "against") and r["macro"]["items"] and all(i["why"] for i in r["macro"]["items"])
+        assert r["macro"]["verdict"] in ("supportive", "mixed", "against") and all(i["why"] for i in r["macro"]["items"])            # the items are only the sector's own earnings drivers (rupee, crude), none when the sector has no reading
         assert r["vm"]["verdict"] in ("in", "out", "neutral", "nodata") and r["vm"]["summary"]
         assert r["catalysts"]["dated"] and r["catalysts"]["summary"].startswith("Event ahead") and r["catalysts"]["dated"][0]["days"] == 3
     bare, _ = pb.build({k: frames[k] for k in list(frames)[:14]}, fo=set(frames))
