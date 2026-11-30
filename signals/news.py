@@ -218,6 +218,44 @@ _PROTECT = re.compile(r"\b(anti-dumping|safeguard) dut(y|ies)\b|\bdut(y|ies) on 
 _SNEG = [(c, re.compile(r, re.I), w) for c, r, w in SECTOR_NEGATIVE]
 
 
+# A headline counts for a sector only when it speaks of that sector (the search returns neighbours and press-release spam too).
+SECTOR_TERMS = {
+    "Information Technology": r"\b(it services|it sector|it stocks|software|tech(nology)?|infosys|tcs|wipro|hcl|digital|outsourc\w*|gcc|ai)\b",
+    "Healthcare": r"\b(pharma\w*|drugs?|medicines?|hospitals?|health\w*|usfda|generics?|api|biotech\w*|vaccines?|diagnostic\w*)\b",
+    "Financial Services": r"\b(banks?|banking|nbfcs?|loans?|credit|lend\w*|deposits?|insurance|financ\w*|rbi|mutual funds?|brokers?|housing finance)\b",
+    "Automobile and Auto Components": r"\b(auto\w*|vehicles?|cars?|suvs?|two[- ]wheelers?|evs?|electric vehicles?|tractors?|trucks?|maruti|tata motors|mahindra)\b",
+    "Fast Moving Consumer Goods": r"\b(fmcg|consumer|consumption|packaged|food|beverages?|staples|rural|household|personal care)\b",
+    "Oil Gas & Consumable Fuels": r"\b(oil|gas|crude|refin\w*|petrol|diesel|lng|fuel|opec|ongc|reliance)\b",
+    "Metals & Mining": r"\b(steel|alumin\w*|copper|zinc|iron ore|metals?|mining|coal|nickel)\b",
+    "Chemicals": r"\b(chemicals?|specialty|agrochem\w*|dyes?|pigments?|fluoro\w*|solvents?|pesticides?)\b",
+    "Capital Goods": r"\b(capital goods|engineering|capex|machinery|equipment|defence|railways?|orders?|manufactur\w*|industrial|power ?gen\w*|data cent\w+)\b",
+    "Construction": r"\b(construction|infrastructure|infra|roads?|highways?|railways?|ports?|epc)\b",
+    "Construction Materials": r"\b(cement|tiles?|ceramics?|building materials?|plywood|pipes?|paints?)\b",
+    "Consumer Durables": r"\b(durables?|appliances?|air conditioners?|acs?|refrigerators?|televisions?|electronics|fans|lighting)\b",
+    "Consumer Services": r"\b(travel|hotels?|restaurants?|retail\w*|airlines?|tourism|e-commerce|quick commerce|delivery|jewellery)\b",
+    "Power": r"\b(power|electricity|renewables?|solar|wind|coal|grid|discoms?|thermal|transmission)\b",
+    "Realty": r"\b(real estate|housing|property|realty|home sales|residential|office space)\b",
+    "Telecommunication": r"\b(telecom\w*|tariffs?|jio|airtel|vodafone|5g|spectrum)\b",
+    "Textiles": r"\b(textiles?|apparel|garments?|cotton|yarn|fabric)\b",
+    "Media Entertainment & Publication": r"\b(media|advertis\w*|broadcast\w*|films?|ott|entertainment|newspapers?)\b",
+    "Services": r"\b(logistics|shipping|ports?|freight|containers?|cargo|aviation|airports?)\b",
+    "Forest Materials": r"\b(paper|packaging|pulp|plywood|laminates?|wood)\b",
+}
+_SPAM = re.compile(r"\b(market (size|forecast|report|research|analysis|share)|forecast (to|till|through) 20\d\d|cagr|key players|industry report|to 20(2[6-9]|3\d))\b", re.I)
+_TERMS = {k: re.compile(v, re.I) for k, v in SECTOR_TERMS.items()}
+
+
+def sector_relevant(sector: str, title: str) -> bool:
+    """True when the headline speaks of the sector (one of its words) and is not a market-research press release."""
+    if _SPAM.search(title):
+        return False
+    rx = _TERMS.get(sector)
+    if rx is None:
+        words = [w for w in re.findall(r"[A-Za-z]{4,}", sector.lower()) if w not in ("and", "goods")]
+        return any(w in title.lower() for w in words) if words else True
+    return bool(rx.search(title))
+
+
 def classify_sector(title: str) -> dict:
     """Like `classify`, with the sector cues (demand, supply, exports, prices, policy). A negative cue beats a positive one."""
     m = _PROTECT.search(title)
@@ -243,7 +281,7 @@ def fetch_sector(sector: str, today: date, session: requests.Session | None = No
         for it in sorted(parse_rss(resp.text), key=lambda x: x["date"], reverse=True):
             age = (today - it["date"]).days
             norm = re.sub(r"\W+", " ", it["title"].lower()).strip()
-            if age < 0 or age > NEWS_DAYS or norm in seen:
+            if age < 0 or age > NEWS_DAYS or norm in seen or not sector_relevant(sector, it["title"]):
                 continue
             seen.add(norm)
             out.append(it)
@@ -267,8 +305,9 @@ def assess_sector(items: list[dict], side: str, source: str, today: date, sector
     verdict = "positive" if net >= 2 else "negative" if net <= -2 else "mixed" if (pos or neg) else "quiet"
     long = side != "short"
     helps = None if verdict in ("mixed", "quiet") else (verdict == "positive") == long
-    summary = {"positive": f"Sector news is supportive: {pos} headlines point to rising demand, tight supply, more exports or better prices for {name}, {neg} the other way.",
-               "negative": f"Sector news is against it: {neg} headlines point to weak demand, too much supply, trade barriers or lower prices for {name}, {pos} the other way.",
-               "mixed": f"Sector news is mixed: {pos} headlines on the positive side and {neg} on the negative side for {name}.",
+    hl = lambda k: f"{k} headline" + ("" if k == 1 else "s")                                      # noqa: E731
+    summary = {"positive": f"Sector news is supportive: {hl(pos)} point to rising demand, tight supply, more exports or better prices for {name}, {neg} the other way.",
+               "negative": f"Sector news is against it: {hl(neg)} point to weak demand, too much supply, trade barriers or lower prices for {name}, {pos} the other way.",
+               "mixed": f"Sector news is mixed: {hl(pos)} on the positive side and {neg} on the negative side for {name}.",
                "quiet": f"Sector news is quiet: {len(rows)} recent headlines on {name}, none about demand, supply, exports or prices."}[verdict]
     return {"verdict": verdict, "for": helps, "summary": summary, "items": cued, "pos": pos, "neg": neg, "source": source}

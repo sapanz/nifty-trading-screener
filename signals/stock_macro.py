@@ -10,6 +10,8 @@ import pandas as pd
 
 from signals import macro, news, peers
 
+BUSINESS_FACTORS = {"USD/INR", "Brent crude"}              # the global drivers that hit a sector's own revenue or costs
+
 
 def _vote(verdict: str | None, good: tuple[str, ...], bad: tuple[str, ...], long: bool) -> int:
     if verdict in good:
@@ -28,10 +30,10 @@ def assess_stock(symbol: str, sector: str | None, side: str, factors: dict[str, 
     india = peers.india_peers(symbol, sector, frames, sectors)
     nws = news.assess(news_result[0], side, news_result[1], today) if news_result is not None else \
         {"verdict": "nodata", "for": None, "summary": "News could not be fetched for this build.", "items": [], "pos": 0, "neg": 0}
-    sector_items = [i for i in market["items"] if i["sector"] and i["verdict"] in ("for", "against")]
+    sector_items = [i for i in market["items"] if i["sector"] and i["factor"] in BUSINESS_FACTORS and i["verdict"] in ("for", "against")]
     sn = news.assess_sector(sector_news_result[0], side, sector_news_result[1], today, sector) if sector_news_result is not None else \
         {"verdict": "nodata", "for": None, "summary": "Sector news could not be fetched for this build.", "items": [], "pos": 0, "neg": 0}
-    own = [i for i in market["items"] if i["sector"]]                                # only the factors that matter to this sector; the market-wide ones (S&P, dollar, VIX ...) are left out
+    own = [i for i in market["items"] if i["sector"] and i["factor"] in BUSINESS_FACTORS]   # only what moves this sector's own earnings (the rupee, crude); index, yield and dollar-index readings are left out
     votes = {"world": _vote(world["verdict"], ("strong",), ("weak",), long), "peers": _vote(india["verdict"], ("strong",), ("weak",), long),
              "news": 0 if nws.get("for") is None else (1 if nws["for"] else -1),
              "sector_news": 0 if sn.get("for") is None else (1 if sn["for"] else -1),

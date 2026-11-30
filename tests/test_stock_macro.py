@@ -289,3 +289,23 @@ def test_price_action_table_has_no_probability_or_oi_column_and_sorts_by_volume(
     assert "Probability" not in head and ">OI<" not in head and "Volume" in head
     sel = re.search(r'<select id="paSort"[^>]*>(.*?)</select>', page, re.S).group(1)
     assert 'value="vol"' in sel and "Probability" not in sel and 'id="paEdge"' not in page
+
+
+def test_sector_headlines_must_speak_of_the_sector_and_not_be_market_research_spam():
+    fmcg = "Fast Moving Consumer Goods"
+    assert not news.sector_relevant(fmcg, "Elara Global Research: Cement - Weak demand leads to price stagnation")
+    assert not news.sector_relevant(fmcg, "Reconstituted Juice Market Forecast to 2035: Premium and Functional Demand to Outpace Core Volume Growth")
+    assert news.sector_relevant(fmcg, "3 Consumption Stocks to Watch as India's Demand Recovery Gains Momentum")
+    assert news.sector_relevant("Chemicals", "China export curbs tighten supply of specialty chemicals")
+    assert news.sector_relevant("Capital Goods", "Cummins India Reports Strong Demand with Data Centers contributing to PowerGen sales")
+    assert news.sector_relevant("Some New Industry", "Some new industry sees demand rise") and not news.sector_relevant("Some New Industry", "Cement demand rises")
+
+
+def test_the_sector_drivers_keep_only_the_rupee_and_crude():
+    frames, sectors = _universe(0.002)
+    factors = _market(spx="up", ndx="up", dxy="down", us10y="down", nifty="up", vix="down", usdinr="up", brent="up")
+    r = stock_macro.assess_stock("INFY", "Information Technology", "long", factors, {}, frames, sectors, None, TODAY)
+    labels = [i["factor"] for i in r["sections"]["backdrop"]["items"]]
+    assert labels == ["USD/INR"]                                                   # the IT link to Nasdaq 100 is dropped; the rupee stays
+    m = stock_macro.assess_stock("JSW", "Metals & Mining", "long", factors, {}, frames, sectors, None, TODAY)
+    assert m["sections"]["backdrop"]["items"] == [] and "Dollar index" not in json.dumps(m["sections"]["backdrop"])
