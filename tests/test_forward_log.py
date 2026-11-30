@@ -173,6 +173,7 @@ def test_sma_signals_are_only_todays_fo_clear_uptrend_candles():
                                                                               {**row, "symbol": "E", "age": 1}, {**row, "symbol": "F", "sector_ok": False}, {**row, "symbol": "G", "tf": "W"}]}
     assert [s["sym"] for s in fl.sma_signals(sma, "2026-11-23")] == ["A", "F"]                  # F has no sector support: not checked for this swing preset
     assert not fl.sma_signals({**sma, "rows": [{**row, "w30up": 0}]}, "2026-11-23") and fl.sma_signals({**sma, "rows": [{**row, "w30up": 1}]}, "2026-11-23")      # the weekly average must be rising
+    assert fl.sma_signals({**sma, "rows": [{**row, "ath_since": 30}]}, "2026-11-23") and not fl.sma_signals({**sma, "rows": [{**row, "ath_since": 300}]}, "2026-11-23") and not fl.sma_signals({**sma, "rows": [{**row, "ath_since": None}]}, "2026-11-23")      # a new all-time high within 120 sessions
 
 
 def test_the_build_script_wires_the_log_without_overwriting_an_unreadable_ledger():
