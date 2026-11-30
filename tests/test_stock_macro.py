@@ -280,3 +280,12 @@ def test_company_news_is_flipped_for_a_short_when_the_stock_view_is_built():
     long_ = stock_macro.assess_stock("INFY", "Information Technology", "long", kw["factors"], kw["series"], frames, sectors, kw["news_result"], TODAY)
     short = stock_macro.assess_stock("INFY", "Information Technology", "short", kw["factors"], kw["series"], frames, sectors, kw["news_result"], TODAY)
     assert long_["sections"]["news"]["for"] is True and short["sections"]["news"]["for"] is False                       # good news helps a long and works against a short
+
+
+def test_price_action_table_has_no_probability_or_oi_column_and_sorts_by_volume():
+    import re
+    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    head = re.search(r'<table id="paTable">\s*<thead>(.*?)</thead>', page, re.S).group(1)
+    assert "Probability" not in head and ">OI<" not in head and "Volume" in head
+    sel = re.search(r'<select id="paSort"[^>]*>(.*?)</select>', page, re.S).group(1)
+    assert 'value="vol"' in sel and "Probability" not in sel and 'id="paEdge"' not in page

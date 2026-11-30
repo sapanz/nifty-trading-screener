@@ -392,8 +392,7 @@
       <label>Risk at most <select id="paMaxRisk" aria-label="Largest stop distance"><option value="any">Any</option><option value="2">2%</option><option value="3">3%</option><option value="5">5%</option><option value="8">8%</option></select></label>
       <label class="histOnly" hidden>Sort by <select id="paHSort" aria-label="Order of the past setups"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="best">Best result</option><option value="worst">Worst result</option><option value="rr">Reward : risk (highest)</option></select></label>
       <label class="histOnly" hidden>Show <select id="paShow" aria-label="Rows to show"><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label>
-      <label class="liveOnly">Sort by <select id="paSort" aria-label="Order of the list"><option value="rr">Reward : risk (highest)</option><option value="risk">Risk (smallest)</option><option value="p">Probability (highest)</option><option value="edge">Probability above break-even</option></select></label>
-      <label class="liveOnly"><input type="checkbox" id="paEdge"> Probability beats break-even</label>
+      <label class="liveOnly">Sort by <select id="paSort" aria-label="Order of the list"><option value="rr">Reward : risk (highest)</option><option value="risk">Risk (smallest)</option><option value="vol">Volume (highest first)</option></select></label>
       <input type="search" id="paQ" placeholder="Search symbol" aria-label="Search symbol">
     </div>
     <div class="tablewrap histOnly" hidden>
@@ -405,7 +404,7 @@
     </div>
     <div class="tablewrap liveOnly">
       <table id="paTable">
-        <thead><tr><th>#</th><th class="l">Stock</th><th class="l">Setup and reason</th><th class="l">Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Risk</th><th>Reward</th><th>Reward : risk</th><th>Probability</th><th>This type's record</th><th title="Volume on the trigger day against the 20-session average">Volume</th><th title="Open interest against price over the last 5 sessions (F&amp;O stocks)">OI</th></tr></thead>
+        <thead><tr><th>#</th><th class="l">Stock</th><th class="l">Setup and reason</th><th class="l">Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Risk</th><th>Reward</th><th>Reward : risk</th><th>This type's record</th><th title="Volume on the trigger day against the 20-session average">Volume</th></tr></thead>
         <tbody id="paRows"></tbody>
       </table>
       <div id="paEmpty" class="empty" hidden></div>
@@ -2256,11 +2255,11 @@
     var minRR = parseFloat(state.paMinRR), maxRisk = state.paMaxRisk === "any" ? Infinity : parseFloat(state.paMaxRisk), q = state.paQ.trim().toUpperCase();
     var rows = d.setups.filter(function (s) {
       return PA_KINDS.indexOf(s.kind) >= 0 && (state.paSide === "all" || (s.side || "long") === state.paSide) && (!state.paCf || s.cf) && (!state.paFo || s.fo) && (state.paKind === "all" || s.kind === state.paKind) && (state.paStatus === "all" || s.status === state.paStatus) && s.rr >= minRR && s.risk_pct <= maxRisk
-        && (!state.paEdge || (s.p !== null && s.p >= s.breakeven)) && (!q || s.symbol.indexOf(q) >= 0);
+        && (!q || s.symbol.indexOf(q) >= 0);
     });
-    var edge = function (s) { return s.p === null ? -1e9 : s.p - s.breakeven; }, pv = function (s) { return s.p === null ? -1 : s.p; };
+    var vv = function (s) { return s.vol === null || s.vol === undefined ? -1 : s.vol; };
     var key = { rr: function (a, b) { return b.rr - a.rr || a.risk_pct - b.risk_pct; }, risk: function (a, b) { return a.risk_pct - b.risk_pct || b.rr - a.rr; },
-                p: function (a, b) { return pv(b) - pv(a) || b.rr - a.rr; }, edge: function (a, b) { return edge(b) - edge(a) || b.rr - a.rr; } }[state.paSort] || function (a, b) { return b.rr - a.rr; };
+                vol: function (a, b) { return vv(b) - vv(a) || b.rr - a.rr; } }[state.paSort] || function (a, b) { return b.rr - a.rr; };
     rows.sort(function (a, b) { return key(a, b) || (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0); });
     rows.forEach(function (r) { r.more = null; });
     if (!state.paGroup) return rows;
@@ -2270,8 +2269,9 @@
   }
   function renderSetups() {
     var d = state.setups; if (!d || state.mode !== "setups") return;
+    if (["rr", "risk", "vol"].indexOf(state.paSort) < 0) state.paSort = "rr";                  // a saved order by probability (no longer offered) falls back to reward : risk
     if (state.paView === "hist") { $("pill").className = "pill"; $("pill").textContent = "Price action · backtest"; return; }
-    $("paFo").checked = state.paFo; $("paGroup").checked = state.paGroup; $("paEdge").checked = state.paEdge; $("paKind").value = state.paKind; $("paSide").value = state.paSide; $("paCf").checked = state.paCf; $("paStatus").value = state.paStatus; $("paMinRR").value = state.paMinRR; $("paMaxRisk").value = state.paMaxRisk; $("paSort").value = state.paSort;
+    $("paFo").checked = state.paFo; $("paGroup").checked = state.paGroup; $("paKind").value = state.paKind; $("paSide").value = state.paSide; $("paCf").checked = state.paCf; $("paStatus").value = state.paStatus; $("paMinRR").value = state.paMinRR; $("paMaxRisk").value = state.paMaxRisk; $("paSort").value = state.paSort;
     $("pill").className = "pill"; $("pill").textContent = "Price action · " + shortDate(d.asof) + " close";
     $("updated").textContent = d.updated_at ? "built " + new Date(d.updated_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
     var rows = paList(), m = d.model || {}, all = m.all;
@@ -2288,10 +2288,8 @@
       tr.appendChild(td(paPx(s.entry))); tr.appendChild(td(paPx(s.stop))); tr.appendChild(s.trail ? el("td", { title: "No fixed target. The reward shown is the measured move, for reference." }, "30-wk avg") : td(paPx(s.target) + (s.target_kind === "measured" ? " *" : "")));
       tr.appendChild(td("-" + s.risk_pct.toFixed(1) + "%", "down")); tr.appendChild(td("+" + s.reward_pct.toFixed(1) + "%", "up"));
       tr.appendChild(el("td", { style: "font-weight:700" }, s.rr.toFixed(1) + " : 1"));
-      tr.appendChild(s.p === null ? el("td", { "class": "mute", title: s.trail ? "No fixed target, so no hit probability - see this type's record" : "Not enough history" }, "-") : el("td", { "class": s.p >= s.breakeven ? "up" : "", title: "Needs " + s.breakeven.toFixed(0) + "% to break even at this reward : risk" }, s.p.toFixed(0) + "% · needs " + s.breakeven.toFixed(0) + "%"));
       tr.appendChild(s.record ? el("td", { "class": s.record.avg_r > 0.02 ? "up" : s.record.avg_r < -0.02 ? "down" : "", title: s.trail ? s.record.win.toFixed(0) + "% of " + s.record.n + " past trades of this type ended in profit (held until a weekly close below the weekly average)" : s.record.hit.toFixed(0) + "% of " + s.record.n + " past setups of this type reached the target" }, (s.record.avg_r > 0 ? "+" : "") + s.record.avg_r.toFixed(2) + "R · " + s.record.n) : td("-", "mute"));
       tr.appendChild(s.vol === null ? td("-", "mute") : el("td", s.vol >= 1.5 ? { style: "font-weight:700" } : null, s.vol.toFixed(1) + "×"));
-      tr.appendChild(s.oi ? el("td", { "class": s.oi["for"] ? "up" : "down", title: "OI " + (s.oi.oi_chg > 0 ? "+" : "") + s.oi.oi_chg + "%, price " + (s.oi.px_chg > 0 ? "+" : "") + s.oi.px_chg + "% over 5 sessions" }, s.oi.tag) : td(s.fo ? "no data" : "-", "mute"));
       var open = function () { openSetup(s); };
       tr.addEventListener("click", open); tr.addEventListener("keydown", function (e) { if (e.key === "Enter") open(); });
       body.appendChild(tr);
@@ -2870,7 +2868,7 @@
   $("modeReplay").addEventListener("click", enterReplay);
   $("modeSwing").addEventListener("click", enterSwing);
   $("modeSetups").addEventListener("click", enterSetups);
-  [["paFo", "checked"], ["paGroup", "checked"], ["paEdge", "checked"], ["paCf", "checked"], ["paSide", "value"], ["paKind", "value"], ["paStatus", "value"], ["paMinRR", "value"], ["paMaxRisk", "value"], ["paSort", "value"]].forEach(function (k) {
+  [["paFo", "checked"], ["paGroup", "checked"], ["paCf", "checked"], ["paSide", "value"], ["paKind", "value"], ["paStatus", "value"], ["paMinRR", "value"], ["paMaxRisk", "value"], ["paSort", "value"]].forEach(function (k) {
     $(k[0]).addEventListener("change", function (e) { state[k[0]] = e.target[k[1]]; save(); if (state.paView === "hist") renderHist(); else renderSetups(); });
   });
   $("paQ").addEventListener("input", function (e) { state.paQ = e.target.value; if (state.paView === "hist") renderHist(); else renderSetups(); });
