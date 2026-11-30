@@ -1710,7 +1710,7 @@
     });
   }
 
-  var SMA_PRESET_FO = { smaSide: "long", smaTf: "D", smaSec: "on", smaVol: "auto", smaTrend: "clear", smaW30: "up", smaFo: true };
+  var SMA_PRESET_FO = { smaSide: "long", smaTf: "D", smaSec: "off", smaVol: "auto", smaTrend: "clear", smaW30: "up", smaFo: true };
   function smaPresetOn() { return Object.keys(SMA_PRESET_FO).every(function (k) { return state[k] === SMA_PRESET_FO[k]; }); }
   /* The period of the moving averages is not shown anywhere on the page (text from older data files is scrubbed too). */
   function noN(t) { return String(t || "").replace(/\b(21|30)[- ](day|week|session)s?( SMA| average| avg)?/gi, function (m, n, u) { return /session|week/i.test(u) && !/average|avg|SMA/i.test(m) ? m : "moving average"; }).replace(/\b(21|30)-?(day|week)\b/gi, "moving"); }

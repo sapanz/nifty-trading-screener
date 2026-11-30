@@ -317,7 +317,7 @@ def test_daily_signals_say_whether_the_weekly_30_sma_is_rising_and_the_hard_filt
 def test_page_filters_the_live_list_and_the_backtest_on_the_weekly_average_and_the_preset_uses_it():
     page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     assert 'id="smaW30"' in page and "r.w30up === 1" in page and "r[C.wu] === 1" in page
-    assert 'smaTrend: "clear", smaW30: "up", smaFo: true' in page                                    # the F&O futures preset needs it
+    assert 'smaTrend: "clear", smaW30: "up", smaFo: true' in page and 'smaSec: "off", smaVol: "auto"' in page          # the F&O futures preset needs it; no sector check
     import re
     label = page[page.index('id="smaW30Lbl"'):page.index('id="smaFo"')]
     shown = " ".join(re.findall(r">([^<]+)<", label)) + " " + re.search(r'aria-label="([^"]*)"', label).group(1)

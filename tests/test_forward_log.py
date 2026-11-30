@@ -171,7 +171,7 @@ def test_sma_signals_are_only_todays_fo_clear_uptrend_candles():
     row = {"symbol": "A", "fo": True, "tf": "D", "side": "long", "sector_ok": True, "vr": 2.0, "signal_date": "2026-11-23", "age": 0, "trend": 90, "price": 100.0, "entry": 101.0, "stop": 96.0, "target": 110.0, "rr": 1.8, "risk_pct": 5.0}
     sma = {"defaults": {"D": 1.5, "W": 1.2}, "clear_percentile": 80, "rows": [row, {**row, "symbol": "B", "fo": False}, {**row, "symbol": "C", "trend": 50}, {**row, "symbol": "D", "vr": 1.0},
                                                                               {**row, "symbol": "E", "age": 1}, {**row, "symbol": "F", "sector_ok": False}, {**row, "symbol": "G", "tf": "W"}]}
-    assert [s["sym"] for s in fl.sma_signals(sma, "2026-11-23")] == ["A"]
+    assert [s["sym"] for s in fl.sma_signals(sma, "2026-11-23")] == ["A", "F"]                  # F has no sector support: not checked for this swing preset
     assert not fl.sma_signals({**sma, "rows": [{**row, "w30up": 0}]}, "2026-11-23") and fl.sma_signals({**sma, "rows": [{**row, "w30up": 1}]}, "2026-11-23")      # the weekly average must be rising
 
 
