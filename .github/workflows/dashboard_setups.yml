@@ -11,6 +11,10 @@ on:
         description: "Also print the range-breakout research variants in the log (adds many minutes)"
         type: boolean
         default: false
+      retest_research:
+        description: "Also print the multi-year high retest variants in the log (adds many minutes)"
+        type: boolean
+        default: false
 
 concurrency:
   group: dashboard-setups
@@ -80,4 +84,5 @@ jobs:
           SCREENER_EMAIL: ${{ secrets.SCREENER_EMAIL }}         # the market-cap filter of the universe (screener.in custom screen)
           SCREENER_PASSWORD: ${{ secrets.SCREENER_PASSWORD }}
           RANGE_RESEARCH: ${{ inputs.research && '1' || '' }}
+          MR_RESEARCH: ${{ inputs.retest_research && '1' || '' }}
         run: python scripts/build_dashboard_setups.py

@@ -252,6 +252,18 @@ def main() -> None:
           logger.info("Range breakout research - %s: %s", "live rule (21+ weeks, volume >= 2x, weekly SMA rising, box up to 20% tall)", json.dumps(new_rep))
       except Exception as exc:  # noqa: BLE001
           logger.warning("Range breakout research failed: %s", exc)
+    if os.environ.get("MR_RESEARCH"):                                     # research only (nothing published): the multi-year high retest with looser zones, F&O against the other stocks
+        try:
+            for label, kw in (("current rule (zone -2/+2%, fail 3%, away 5%, old high 250+ sessions)", {}),
+                              ("zone -3/+3%, fail 5%", dict(mr_zone_pct=3, mr_band_pct=3, mr_fail_pct=5)),
+                              ("zone -5/+5%, fail 7%", dict(mr_zone_pct=5, mr_band_pct=5, mr_fail_pct=7)),
+                              ("zone -5/+5%, fail 7%, away 3%", dict(mr_zone_pct=5, mr_band_pct=5, mr_fail_pct=7, mr_away_pct=3)),
+                              ("zone -5/+5%, fail 7%, old high 125+ sessions", dict(mr_zone_pct=5, mr_band_pct=5, mr_fail_pct=7, mr_min_age=125)),
+                              ("zone -5/+5%, fail 7%, away 3%, old high 125+", dict(mr_zone_pct=5, mr_band_pct=5, mr_fail_pct=7, mr_away_pct=3, mr_min_age=125))):
+                ev_m, _ = price_action_model.collect(frames, p=price_action.Params(**kw))
+                logger.info("Retest research - %s: %s", label, json.dumps(price_action_model.kind_report(ev_m, "mretest", fo)))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Retest research failed: %s", exc)
     # The backtest view: past setups by year, and each stock's daily candles in its own file (the page loads one when a row is opened).
     hist_dir = OUT_DIR / "setups_hist"
     (hist_dir / "c").mkdir(parents=True, exist_ok=True)
