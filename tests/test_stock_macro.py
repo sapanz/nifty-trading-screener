@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -184,7 +185,7 @@ def test_stock_view_counts_what_is_with_the_trade_and_flips_for_a_short():
     factors = _market(spx="up", ndx="up", dxy="down", us10y="down", nifty="up", vix="down", usdinr="up", brent="up")
     args = ("INFY", "Information Technology", None, factors, series, frames, sectors, _news("Upgrades Infosys", "Profit rises", "Wins order"), TODAY)
     long_ = stock_macro.assess_stock(*args[:2], "long", *args[3:])
-    assert long_["verdict"] == "supportive" and long_["score"] >= 2 and set(long_["sections"]) == {"world", "peers", "news", "backdrop"}
+    assert long_["verdict"] == "supportive" and long_["score"] >= 2 and set(long_["sections"]) == {"world", "peers", "news", "sector_news", "backdrop"}
     assert long_["sections"]["world"]["for"] is True and long_["sections"]["peers"]["for"] is True and long_["sections"]["news"]["for"] is True
     assert long_["items"] and "supportive" in long_["summary"]
     short = stock_macro.assess_stock(*args[:2], "short", *args[3:])
@@ -219,7 +220,7 @@ def test_board_rows_carry_the_four_stock_sections_when_fetchers_are_given():
     assert payload["setups"]
     for r in payload["setups"]:
         sec = r["macro"]["sections"]
-        assert set(sec) == {"world", "peers", "news", "backdrop"} and sec["news"]["items"][0]["link"].startswith("https://x.test/")
+        assert set(sec) == {"world", "peers", "news", "sector_news", "backdrop"} and sec["news"]["items"][0]["link"].startswith("https://x.test/")
         assert sec["peers"]["basis"] == "sector"
     listed = {r["symbol"] for r in payload["setups"]}
     assert {s for s, _ in calls["news"]} <= listed and len({s for s, _ in calls["news"]}) == len(calls["news"]), "news is fetched once per listed stock only"
@@ -233,3 +234,49 @@ def test_board_survives_failing_fetchers():
         raise RuntimeError("no network")
     payload, _ = pb.build(frames, fo=set(frames), sectors={s: "Power" for s in frames}, news_fn=boom, global_fn=boom)
     assert payload["setups"] and all(r["macro"]["verdict"] for r in payload["setups"])
+
+
+SECTOR_FEED = [("Chinese curbs on exports tighten supply of specialty chemicals", +1), ("Chemical exports jump as demand rises in Europe", +1), ("India extends anti-dumping duty on cheap imports", +1),
+               ("Chemical prices slump on oversupply", -1), ("Sector holds annual conference", 0)]
+
+
+def _sector_items(feed):
+    from datetime import date
+    return ([{"title": t, "source": "S", "date": date(2026, 11, 13), "link": "https://x.test/s"} for t, _ in feed], "google")
+
+
+SECTOR_FEED_ITEMS = _sector_items(SECTOR_FEED)[0]
+
+
+def test_sector_headlines_are_read_for_demand_supply_exports_and_prices():
+    for title, want in SECTOR_FEED:
+        assert news.classify_sector(title)["score"] == want, title
+    c = news.classify_sector("China export curbs create supply shortage of key chemical")
+    assert c["score"] == 1 and c["category"] in ("supply", "exports")
+    assert news.classify_sector("Weak demand and oversupply hit steel prices")["score"] == -1                      # a negative cue wins
+
+
+def test_sector_news_is_assessed_for_the_side_and_the_page_drops_the_market_wide_factors():
+    a = news.assess_sector(SECTOR_FEED_ITEMS, "long", "google", TODAY, "Chemicals")
+    assert a["verdict"] == "positive" and a["for"] is True and a["pos"] == 3 and a["neg"] == 1 and all(r["cue"] for r in a["items"])
+    assert news.assess_sector(SECTOR_FEED_ITEMS, "short", "google", TODAY, "Chemicals")["for"] is False
+    assert news.assess_sector([], "long", "google: no recent headlines", TODAY, "Chemicals")["verdict"] == "nodata"
+    assert news.assess(news.parse_rss.__module__ and [], "short", "x", TODAY)["verdict"] == "nodata"
+    frames, sectors = _universe(0.002)
+    factors = _market(spx="up", ndx="up", dxy="down", us10y="down", nifty="up", vix="down", usdinr="up", brent="up")
+    r = stock_macro.assess_stock("INFY", "Information Technology", "long", factors, {t: UP for t in peers.tickers_for("INFY", "Information Technology")}, frames, sectors,
+                                 _news("Wins order"), TODAY, _sector_items(SECTOR_FEED))
+    text = json.dumps(r)
+    assert r["sections"]["sector_news"]["verdict"] == "positive"
+    assert "S&P 500" not in text and "Dollar index" not in text and "India VIX" not in text and "Nifty 50" not in text                      # the market-wide readings are gone
+    assert all(i["sector"] for i in r["sections"]["backdrop"]["items"])
+    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    assert "Market-wide backdrop" not in page and "Sector news: demand, supply, exports" in page
+
+
+def test_company_news_is_flipped_for_a_short_when_the_stock_view_is_built():
+    frames, sectors = _universe(0.002)
+    kw = dict(factors={}, series={}, frames=frames, sectors=sectors, news_result=_news("Upgrades Infosys", "Profit rises", "Wins order"), today=TODAY)
+    long_ = stock_macro.assess_stock("INFY", "Information Technology", "long", kw["factors"], kw["series"], frames, sectors, kw["news_result"], TODAY)
+    short = stock_macro.assess_stock("INFY", "Information Technology", "short", kw["factors"], kw["series"], frames, sectors, kw["news_result"], TODAY)
+    assert long_["sections"]["news"]["for"] is True and short["sections"]["news"]["for"] is False                       # good news helps a long and works against a short

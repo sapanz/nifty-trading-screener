@@ -2511,9 +2511,13 @@
         return [(n.days === 0 ? "Today" : n.days + (n.days === 1 ? " day ago" : " days ago")) + " · " + n.title + (n.source ? " (" + n.source + ")" : ""),
                 n.cue ? "Cue: “" + n.cue + "” - " + n.why + "." : "No clear buying or selling cue in the headline.", n.score > 0 ? (s.side === "short" ? "against" : "for") : n.score < 0 ? (s.side === "short" ? "for" : "against") : "", n.link]; }),
         "");
-      section("4. Market-wide backdrop", sec.backdrop.summary, sec.backdrop.verdict === "supportive" ? "for" : sec.backdrop.verdict === "against" ? "against" : "", marketItems(sec.backdrop.items),
-        "The same for every stock except the factors marked as mattering to this sector (for example a weaker rupee for IT exporters).");
-    } else if (s.macro) section("Global macro", s.macro.summary, s.macro.verdict === "supportive" ? "for" : s.macro.verdict === "against" ? "against" : "", marketItems(s.macro.items),
+      section("4. Sector news: demand, supply, exports", sec.sector_news ? sec.sector_news.summary : "No sector news in this build.", sec.sector_news ? tone(sec.sector_news["for"]) : "", (sec.sector_news ? sec.sector_news.items : []).map(function (n) {
+        return [(n.days === 0 ? "Today" : n.days + (n.days === 1 ? " day ago" : " days ago")) + " · " + n.title + (n.source ? " (" + n.source + ")" : ""),
+                n.cue ? "Cue: “" + n.cue + "” - " + n.why + "." : "", n.score > 0 ? (s.side === "short" ? "against" : "for") : n.score < 0 ? (s.side === "short" ? "for" : "against") : "", n.link]; }),
+        "Headlines about the whole sector, read by keyword rules (demand, supply, exports, prices, policy) - not about this company alone.");
+      if (sec.backdrop && sec.backdrop.items.length) section("5. Global drivers of this sector", sec.backdrop.summary, sec.backdrop.verdict === "supportive" ? "for" : sec.backdrop.verdict === "against" ? "against" : "", marketItems(sec.backdrop.items),
+        "Only the global factors that matter to this sector (for example a weaker rupee for IT exporters); market-wide readings are not shown.");
+    } else if (s.macro) section("Global macro", s.macro.summary, s.macro.verdict === "supportive" ? "for" : s.macro.verdict === "against" ? "against" : "", marketItems(s.macro.items.filter(function (it) { return it.sector; })),
       "Rules of thumb for how each factor usually affects this sector - context, not part of the probability.");
     if (s.vm) section("Value migration", s.vm.summary, s.vm["for"] === true ? "for" : s.vm["for"] === false ? "against" : "",
       s.vm.reasons.map(function (r) { return [r, "", ""]; }), s.vm.reasons.length ? "Measured from price and turnover (6 and 12 months against the market, and the sector's share of money traded) - a proxy, not profit data." : "");

@@ -134,13 +134,24 @@ def history_candles(df: pd.DataFrame) -> dict:
 
 def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: dict[str, str] | None = None, oi_store: dict | None = None,
           now: datetime | None = None, p: pa.Params = pa.Params(), macro_factors: dict | None = None, events: tuple | None = None,
-          collected: tuple | None = None, news_fn=None, names: dict[str, str] | None = None, global_fn=None) -> tuple[dict, dict]:
+          collected: tuple | None = None, news_fn=None, names: dict[str, str] | None = None, global_fn=None, sector_news_fn=None) -> tuple[dict, dict]:
     """-> (setups.json payload, setups_candles.json payload). `macro_factors` = signals.macro.readings(...) and `events` = (board meetings,
     corporate actions, calendar readable?) are optional context for the selected stock; without them those sections say there is no data."""
     fo, sectors = fo or set(), sectors or {}
     macro_factors = macro_factors or {}
     meetings, actions, calendar_ok = events or ({}, {}, False)
-    names, news_cache, world_cache = names or {}, {}, {}
+    names, news_cache, world_cache, sector_news_cache = names or {}, {}, {}, {}
+
+    def sector_news_for(sector: str | None):
+        """Headlines about the stock's sector (demand, supply, exports, prices), fetched once per sector: sector_news_fn(sector) -> (items, source)."""
+        if sector_news_fn is None or not sector:
+            return None
+        if sector not in sector_news_cache:
+            try:
+                sector_news_cache[sector] = sector_news_fn(sector)
+            except Exception:                                      # noqa: BLE001 - optional context
+                sector_news_cache[sector] = ([], "failed")
+        return sector_news_cache[sector]
 
     def news_for(symbol: str):
         """Headlines for one listed stock, fetched on demand (news_fn(symbol, company name) -> (items, source)) and kept for its other setups."""
@@ -224,7 +235,7 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
                 "mom": None if np.isnan(mom_raw) else round(float(mom_raw) * 100), "market_up": market_up,
                 "oi": oi_tag(oi_store, symbol, df["close"], side=t["side"]) if symbol in fo else None, "record": record.get((t["kind"], t["side"])),
                 "macro": stock_macro.assess_stock(symbol, sectors.get(symbol), t["side"], macro_factors, world_for(symbol, sectors.get(symbol)), frames, sectors,
-                                                  news_for(symbol), asof.date()), "vm": sc.value_migration(symbol, sectors.get(symbol), t["side"], flows, frames),
+                                                  news_for(symbol), asof.date(), sector_news_for(sectors.get(symbol))), "vm": sc.value_migration(symbol, sectors.get(symbol), t["side"], flows, frames),
                 "catalysts": sc.catalysts(symbol, df, t["side"], meetings, actions, asof.date(), calendar_ok), "cf": bool(t.get("cf", False)), "tl_gap": t.get("tl_gap"), "geo": t["geo"]})
         if added:
             tail = df.tail(CHART_BARS)

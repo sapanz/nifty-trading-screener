@@ -20,25 +20,27 @@ def _vote(verdict: str | None, good: tuple[str, ...], bad: tuple[str, ...], long
 
 
 def assess_stock(symbol: str, sector: str | None, side: str, factors: dict[str, dict], series: dict[str, pd.Series] | None, frames: dict[str, pd.DataFrame],
-                 sectors: dict[str, str], news_result: tuple[list[dict], str] | None, today: date) -> dict:
-    """{verdict, summary, score, sections: {world, peers, news, backdrop}, items (the market-wide factors, for older pages)}."""
+                 sectors: dict[str, str], news_result: tuple[list[dict], str] | None, today: date, sector_news_result: tuple[list[dict], str] | None = None) -> dict:
+    """{verdict, summary, score, sections: {world, peers, news, sector_news, backdrop}, items}. The market-wide factors (S&P, dollar index, India VIX, ...) are not shown or counted any more: `backdrop` and `items` hold only the sector's own global drivers."""
     long = side != "short"
     market = macro.assess(sector, side, factors)                                   # market-wide factors, each with its reason
     world = peers.global_view(symbol, sector, series or {}, (series or {}).get("SPX"))
     india = peers.india_peers(symbol, sector, frames, sectors)
-    nws = news.assess(*(news_result or ([], "not fetched")), side, today) if news_result is not None else \
+    nws = news.assess(news_result[0], side, news_result[1], today) if news_result is not None else \
         {"verdict": "nodata", "for": None, "summary": "News could not be fetched for this build.", "items": [], "pos": 0, "neg": 0}
     sector_items = [i for i in market["items"] if i["sector"] and i["verdict"] in ("for", "against")]
-    general = [i for i in market["items"] if not i["sector"] and i["verdict"] in ("for", "against")]
-    g_for, g_against = sum(i["verdict"] == "for" for i in general), sum(i["verdict"] == "against" for i in general)
+    sn = news.assess_sector(sector_news_result[0], side, sector_news_result[1], today, sector) if sector_news_result is not None else \
+        {"verdict": "nodata", "for": None, "summary": "Sector news could not be fetched for this build.", "items": [], "pos": 0, "neg": 0}
+    own = [i for i in market["items"] if i["sector"]]                                # only the factors that matter to this sector; the market-wide ones (S&P, dollar, VIX ...) are left out
     votes = {"world": _vote(world["verdict"], ("strong",), ("weak",), long), "peers": _vote(india["verdict"], ("strong",), ("weak",), long),
              "news": 0 if nws.get("for") is None else (1 if nws["for"] else -1),
-             "factor": sum(1 if i["verdict"] == "for" else -1 for i in sector_items), "backdrop": 1 if g_for - g_against >= 2 else -1 if g_against - g_for >= 2 else 0}
-    known = [world["verdict"] != "nodata", india["verdict"] != "nodata", nws["verdict"] not in ("nodata",), bool(sector_items), bool(general)]
+             "sector_news": 0 if sn.get("for") is None else (1 if sn["for"] else -1),
+             "factor": sum(1 if i["verdict"] == "for" else -1 for i in sector_items)}
+    known = [world["verdict"] != "nodata", india["verdict"] != "nodata", nws["verdict"] not in ("nodata",), sn["verdict"] != "nodata", bool(sector_items)]
     score = sum(votes.values())
     verdict = "nodata" if not any(known) else "supportive" if score >= 2 else "against" if score <= -2 else "mixed"
-    names = {"world": "sector worldwide", "peers": "Indian peers", "news": "news", "factor": "sector-specific global factors", "backdrop": "market-wide backdrop"}
-    state = {"world": world["verdict"], "peers": india["verdict"], "news": nws["verdict"], "factor": None, "backdrop": None}
+    names = {"world": "sector worldwide", "peers": "Indian peers", "news": "news", "sector_news": "sector news", "factor": "sector-specific global factors"}
+    state = {"world": world["verdict"], "peers": india["verdict"], "news": nws["verdict"], "sector_news": sn["verdict"], "factor": None}
     with_t = [names[k] + (f" ({state[k]})" if state[k] and state[k] not in ('nodata',) else "") for k, v in votes.items() if v > 0]
     agst = [names[k] + (f" ({state[k]})" if state[k] and state[k] not in ('nodata',) else "") for k, v in votes.items() if v < 0]
     word = "short" if side == "short" else "long"
@@ -48,5 +50,7 @@ def assess_stock(symbol: str, sector: str | None, side: str, factors: dict[str, 
                "mixed": f"The backdrop for this {word} is mixed" + (": for - " + ", ".join(with_t) if with_t else "") + ("; against - " + ", ".join(agst) if agst else "") + "."}[verdict]
     world = {**world, "for": None if votes["world"] == 0 else votes["world"] > 0}
     india = {**india, "for": None if votes["peers"] == 0 else votes["peers"] > 0}
-    return {"verdict": verdict, "summary": summary, "score": score, "items": market["items"],
-            "sections": {"world": world, "peers": india, "news": nws, "backdrop": {"verdict": market["verdict"], "summary": market["summary"], "items": market["items"]}}}
+    drivers = {"verdict": "nodata" if not sector_items else "supportive" if votes["factor"] >= 2 else "against" if votes["factor"] <= -2 else "mixed",
+               "summary": "No global factor is tied to this sector." if not own else "How the global drivers of this sector read: " + ", ".join(i["factor"] + " (" + i["verdict"] + ")" for i in own) + ".", "items": own}
+    return {"verdict": verdict, "summary": summary, "score": score, "items": own,
+            "sections": {"world": world, "peers": india, "news": nws, "sector_news": sn, "backdrop": drivers}}

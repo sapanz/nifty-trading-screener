@@ -164,3 +164,111 @@ def assess(items: list[dict], side: str, source: str, today: date) -> dict:
                "mixed": f"News is mixed: {pos} headlines with a buying cue and {neg} with a selling cue out of {len(rows)}.",
                "quiet": f"News is quiet: {len(rows)} recent headlines, none with a clear buying or selling cue."}[verdict]
     return {"verdict": verdict, "for": helps, "summary": summary, "items": rows, "pos": pos, "neg": neg, "source": source}
+
+# ---------------------------------------------------------------- sector news: demand, supply, exports, prices, policy
+# What moves a whole sector, as opposed to one company: the headlines are searched per sector (the Nifty 500 list's Industry) and read with their own cue words.
+SECTOR_QUERIES = {
+    "Information Technology": "India IT services demand deals clients technology spending",
+    "Healthcare": "India pharma exports demand supply generics drug prices USFDA",
+    "Financial Services": "India banks NBFC credit growth deposits loan demand",
+    "Automobile and Auto Components": "India auto sales demand exports vehicles",
+    "Fast Moving Consumer Goods": "India FMCG demand rural volumes prices",
+    "Oil Gas & Consumable Fuels": "India oil gas refining crude supply demand margins",
+    "Metals & Mining": "steel aluminium copper prices demand supply India imports duty",
+    "Chemicals": "India chemicals exports China supply demand prices anti-dumping",
+    "Capital Goods": "India capital goods orders capex infrastructure demand",
+    "Construction": "India infrastructure construction orders government capex",
+    "Construction Materials": "India cement demand prices volumes",
+    "Consumer Durables": "India consumer durables demand sales",
+    "Consumer Services": "India consumer services travel hotels retail demand",
+    "Power": "India power demand supply electricity capacity",
+    "Realty": "India real estate housing demand sales prices",
+    "Telecommunication": "India telecom tariff hike subscribers",
+    "Textiles": "India textile apparel exports demand tariffs",
+    "Media Entertainment & Publication": "India media advertising demand",
+    "Services": "India logistics shipping ports trade demand",
+    "Forest Materials": "India paper packaging demand prices",
+}
+SECTOR_POSITIVE = [
+    ("demand", r"\b(demand (rises?|surges?|jumps?|picks? up|improv\w*|growth|boom\w*|recover\w*|remains? (strong|robust))|(strong|robust|record|rising|rising) demand|record (sales|exports|volumes)|sales (rise|jump|surge|grow\w*)|volumes? (rise|grow\w*|jump|surge))\b",
+     "rising demand lifts volumes and prices across the sector"),
+    ("supply", r"\b(supply (shortage|crunch|disruption|cut|tight\w*|deficit)|shortage of|(production|output) cuts?|capacity (shut\w*|closures?)|(china|chinese|global) (curbs?|cuts?|restricts?) (on )?(exports?|output|production)|export (curbs?|ban|restrictions?) (by|from|on) (china|chinese))\b",
+     "less supply from others while demand holds raises prices and lets Indian producers sell more"),
+    ("exports", r"\b(exports? (rise|jump|surge|grow\w*|up|boost|record)|export (orders?|demand|opportunit\w*)|india(n)? (exporters?|exports?) (gain|benefit|boost)|(us|eu|uk) (tariffs?|dut(y|ies)) (cut|relief|waiver|exemption)|trade deal|free trade (agreement|pact)|\bFTA\b)\b",
+     "more export demand or lower trade barriers lets Indian companies earn more abroad"),
+    ("prices", r"\b(prices? (rise|rises|hike|jump|surge|firm\w*|increase|up|rally)|price hike|(hike|raise)s? (prices|tariffs?)|tariff hike)\b",
+     "higher selling prices widen margins"),
+    ("policy", r"\b(PLI|incentives?|subsid(y|ies)|government (push|support|approv\w*)|anti-dumping dut(y|ies)|safeguard dut(y|ies)|import (curbs?|duty hike)|capex (push|boost|plan)|rate cuts?|reforms?)\b",
+     "supportive policy, incentives or import duties protect or grow the sector"),
+    ("capacity", r"\b(capacity (addition|expansion)|order books?|new plants?)\b", "capacity growth and big order books point to rising business"),
+]
+SECTOR_NEGATIVE = [
+    ("demand", r"\b(demand (falls?|slump\w*|weak\w*|slows?|slowdown|drops?|declines?|muted|subdued|soft\w*)|weak demand|sales (fall|drop|decline|slump)|volumes? (fall|decline|drop)|slowdown)\b",
+     "falling demand cuts volumes and pricing power across the sector"),
+    ("supply", r"\b(oversupply|supply glut|excess (supply|capacity)|(china|chinese) dump\w*|imports? (surge|rise|jump|flood)|cheap imports?|inventory (build\w*|glut|pile\w*))\b",
+     "too much supply or cheap imports push prices and margins down"),
+    ("exports", r"\b(exports? (fall|drop|decline|slump|hit|hurt)|(us|eu|trump) tariffs? (on|hit)|tariff (imposed|threat)|export (curbs?|ban|dut(y|ies)|restrictions?) on|trade war|shipping (disruption|costs? (jump|surge)))\b",
+     "weaker export demand or higher trade barriers hurts Indian exporters"),
+    ("prices", r"\b(prices? (fall|drop|slump|decline|crash|tumble|cut)|price (cut|war)|(input|raw material) (costs?|prices?) (rise|surge|jump)|margin (pressure|squeeze|compression))\b",
+     "falling selling prices or rising input costs squeeze margins"),
+    ("policy", r"\b(ban|crackdown|windfall tax|price cap|stricter norms|penalt\w*|regulat\w* (tighten\w*|curbs?))\b", "tighter rules, caps or taxes can cut the sector's profits"),
+]
+_SPOS = [(c, re.compile(r, re.I), w) for c, r, w in SECTOR_POSITIVE]
+_PROTECT = re.compile(r"\b(anti-dumping|safeguard) dut(y|ies)\b|\bdut(y|ies) on (cheap |chinese |dumped )?imports\b", re.I)
+_SNEG = [(c, re.compile(r, re.I), w) for c, r, w in SECTOR_NEGATIVE]
+
+
+def classify_sector(title: str) -> dict:
+    """Like `classify`, with the sector cues (demand, supply, exports, prices, policy). A negative cue beats a positive one."""
+    m = _PROTECT.search(title)
+    if m:                                                                       # a duty on dumped imports protects the home producers (before "cheap imports" reads as a threat)
+        return {"score": 1, "cue": m.group(0).strip(), "category": "policy", "why": SECTOR_POSITIVE[4][2]}
+    for rules, score in ((_SNEG, -1), (_SPOS, 1)):
+        for cat, rx, why in rules:
+            m = rx.search(title)
+            if m:
+                return {"score": score, "cue": m.group(0).strip(), "category": cat, "why": why}
+    return {"score": 0, "cue": None, "category": None, "why": None}
+
+
+def fetch_sector(sector: str, today: date, session: requests.Session | None = None) -> tuple[list[dict], str]:
+    """(recent headlines about the sector - not one company - newest first, where they came from or why none). Never raises."""
+    session = session or requests.Session()
+    query = SECTOR_QUERIES.get(sector, f"India {sector} sector demand supply exports")
+    url = f"https://news.google.com/rss/search?q={requests.utils.quote(query + f' when:{NEWS_DAYS}d')}&hl=en-IN&gl=IN&ceid=IN:en"
+    try:
+        resp = session.get(url, headers=HEADERS, timeout=20)
+        resp.raise_for_status()
+        seen, out = set(), []
+        for it in sorted(parse_rss(resp.text), key=lambda x: x["date"], reverse=True):
+            age = (today - it["date"]).days
+            norm = re.sub(r"\W+", " ", it["title"].lower()).strip()
+            if age < 0 or age > NEWS_DAYS or norm in seen:
+                continue
+            seen.add(norm)
+            out.append(it)
+        return (out[:40], "google") if out else ([], "google: no recent headlines")
+    except Exception as exc:  # noqa: BLE001 - news is optional context
+        return [], f"google: {type(exc).__name__}"
+
+
+def assess_sector(items: list[dict], side: str, source: str, today: date, sector: str | None = None) -> dict:
+    """Verdict (positive / negative / mixed / quiet / nodata) of the sector's own news for the trade's side. Headlines with a cue come first (at most MAX_ITEMS)."""
+    rows = []
+    for it in items:
+        c = classify_sector(it["title"])
+        rows.append({"title": it["title"], "source": it["source"], "date": it["date"].isoformat(), "days": (today - it["date"]).days, "link": it["link"], **c})
+    cued = [r for r in rows if r["score"] != 0][:MAX_ITEMS]
+    name = sector or "this sector"
+    if not rows:
+        return {"verdict": "nodata", "for": None, "summary": f"No sector news was found for {name} in the last {NEWS_DAYS} days ({source}). That is not bad news.", "items": [], "pos": 0, "neg": 0, "source": source}
+    pos, neg = sum(r["score"] > 0 for r in cued), sum(r["score"] < 0 for r in cued)
+    net = pos - neg
+    verdict = "positive" if net >= 2 else "negative" if net <= -2 else "mixed" if (pos or neg) else "quiet"
+    long = side != "short"
+    helps = None if verdict in ("mixed", "quiet") else (verdict == "positive") == long
+    summary = {"positive": f"Sector news is supportive: {pos} headlines point to rising demand, tight supply, more exports or better prices for {name}, {neg} the other way.",
+               "negative": f"Sector news is against it: {neg} headlines point to weak demand, too much supply, trade barriers or lower prices for {name}, {pos} the other way.",
+               "mixed": f"Sector news is mixed: {pos} headlines on the positive side and {neg} on the negative side for {name}.",
+               "quiet": f"Sector news is quiet: {len(rows)} recent headlines on {name}, none about demand, supply, exports or prices."}[verdict]
+    return {"verdict": verdict, "for": helps, "summary": summary, "items": cued, "pos": pos, "neg": neg, "source": source}

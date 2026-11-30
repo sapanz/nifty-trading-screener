@@ -171,10 +171,14 @@ def main() -> None:
         stats["news_ok"] += bool(items)
         return items, source
 
+    def sector_news_fn(sector: str):
+        time.sleep(0.4)
+        return news.fetch_sector(sector, today, session)
+
     collected = price_action_board.collect(frames)
     payload, candles = price_action_board.build(frames, fo=fo, sectors=sectors, oi_store=_oi_store(repository), now=datetime.now(IST),
                                                 macro_factors=macro.readings(series), events=(meetings, actions, bool(meetings) or bool(actions)), collected=collected,
-                                                news_fn=news_fn, names=names, global_fn=global_fn)
+                                                news_fn=news_fn, names=names, global_fn=global_fn, sector_news_fn=sector_news_fn)
     payload["mcap_min_cr"] = mcap_min
     logger.info("Stock-specific context: %s; %d company names", stats, len(names))
     past = price_action_board.history(collected[1], fo=fo, sectors=sectors)

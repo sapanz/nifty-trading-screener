@@ -55,6 +55,8 @@ KIND_NAMES = {k: next(n for (kk, _), n in NAMES.items() if kk == k) for k in KIN
 @dataclass(frozen=True)
 class Params:
     stop_buffer_pct: float = 0.3
+    flag_stop_extra_pct: float = 0.0    # bull flag / bear flag: extra % of room beyond the usual stop (under the breakout candle's low)
+    flag_stop_mode: str = "candle"      # bull flag stop: "candle" (under the breakout candle / the pole top), "mid" (halfway down to the flag's low), "low" (under the flag's low)
     min_risk_pct: float = 1.0
     max_risk_pct: float = 12.0
     min_rr: float = 1.5
@@ -745,6 +747,13 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
             if not beyond[-1] or beyond[:-1].any():
                 continue
             stop = min(level, d["l"][i]) * (1 - buf) if long else max(level, d["h"][i]) * (1 + buf)
+            if kind == "flag" and long and (p.flag_stop_extra_pct or p.flag_stop_mode != "candle"):
+                x = p.flag_stop_extra_pct / 100
+                if p.flag_stop_mode in ("mid", "low"):
+                    far = pat["base"]                                                          # the flag's low
+                    ref = far if p.flag_stop_mode == "low" else (level + far) / 2
+                    stop = min(stop, ref * (1 - buf))
+                stop = stop * (1 - x)
             pl = plan(c, stop, wH, w, pat["height"], level, p, side, wL)
             last_trigger[(kind, side)] = i
             if pl is None:
