@@ -57,7 +57,7 @@ def test_the_query_the_build_sends_and_the_workflow_that_carries_the_login():
     wf = (root / ".github" / "workflows" / "dashboard_setups.yml").read_text()
     assert "SCREENER_EMAIL" in wf and "SCREENER_PASSWORD" in wf
     build = (root / "scripts" / "build_dashboard_setups.py").read_text()
-    assert "fetch_screen_symbols" in build and "fetch_extra_constituents" in build and "on_nse | fo" in build and "frames_all" in build and "leader_trades.history(frames, set(frames), fo)" in build and "mcap_min_cr" in build
+    assert "fetch_screen_symbols" in build and "fetch_extra_constituents" in build and "on_nse | fo" in build and "frames_all" in build and "leader_trades.history(lead_frames, set(lead_frames), fo)" in build and "big_leaders" in build and "LEADERS_SCREEN_QUERY" in build and "mcap_min_cr" in build
     html = (root / "docs" / "index.html").read_text()
     assert html.count("market cap above") >= 3
 
@@ -136,3 +136,8 @@ def test_nse_lists_are_retried_after_a_403(monkeypatch):
 def test_the_build_saves_and_reuses_the_sector_map():
     build = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
     assert "sector_map.json" in build and "_saved_context(repository)" in build and "**saved_sectors, **sectors" in build and "**saved_names" in build
+
+
+def test_leaders_keep_the_larger_10000_cr_line():
+    from signals import config
+    assert config.LEADERS_MCAP_MIN_CR == 10000 and config.LEADERS_SCREEN_QUERY == "Market Capitalization > 10000" and config.MCAP_MIN_CR == 5000

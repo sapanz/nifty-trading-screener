@@ -403,6 +403,8 @@ VALUE_SCREEN_QUERY = "Profit growth > 25 AND Debt to equity < 0.5 AND Market Cap
 # The Price action / SMA-support universe: only stocks above this market cap (rupees crore), read from a screener.in custom screen (same login as above).
 MCAP_MIN_CR = 5000       # 10000 until Nov 2026
 MCAP_SCREEN_QUERY = f"Market Capitalization > {MCAP_MIN_CR}"
+LEADERS_MCAP_MIN_CR = 10000     # the high-range leaders keep the older, larger-stock line (they were weaker on the 5,000-10,000 cr stocks)
+LEADERS_SCREEN_QUERY = f"Market Capitalization > {LEADERS_MCAP_MIN_CR}"
 MCAP_MIN_SYMBOLS = 150      # fewer matches than this means the fetch was cut short (a blocked page, one page of 25): the filter is skipped, not applied
 VALUE_BREAKOUT_MIN_GAP_WEEKS = 52  # "at least a year" - restored, see docstrings above/in value_breakout.py
 

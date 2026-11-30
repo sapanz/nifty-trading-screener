@@ -79,7 +79,7 @@ def main() -> None:
         sectors = {**saved_sectors, **sectors}
         # The universe: every NSE stock above MCAP_MIN_CR (a screener.in custom screen - not only the Nifty 500), plus the F&O stocks for the leader trades. A failed or short screen
         # falls back to the Nifty 500 + F&O list with no market-cap line (logged, and the page says nothing about a market-cap line).
-        big, mcap_min = set(), None
+        big, big_leaders, mcap_min = set(), set(), None
         email, password = os.environ.get("SCREENER_EMAIL"), os.environ.get("SCREENER_PASSWORD")
         if email and password:
             try:
@@ -89,6 +89,13 @@ def main() -> None:
                 if len(big & set(sectors)) < 0.25 * len(big) and sectors:
                     raise RuntimeError(f"the market-cap screen shares only {len(big & set(sectors))} of its {len(big)} symbols with the Nifty 500 - symbols probably do not line up")
                 mcap_min = config.MCAP_MIN_CR
+                try:                                                        # the leaders' own, larger-stock line (a failed screen leaves them on the F&O stocks only)
+                    big_leaders = value_universe.fetch_screen_symbols(email, password, config.LEADERS_SCREEN_QUERY)
+                    if len(big_leaders) < config.MCAP_MIN_SYMBOLS:
+                        raise RuntimeError(f"only {len(big_leaders)} symbols came back for the leaders' market-cap screen")
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Leaders' market-cap screen failed (%s) - the leaders use the F&O stocks only", exc)
+                    big_leaders = set()
             except Exception as exc:  # noqa: BLE001 - the filter is skipped, not guessed
                 logger.warning("Market-cap universe skipped (%s) - using the Nifty 500 and F&O stocks", exc)
                 big = set()
@@ -117,7 +124,7 @@ def main() -> None:
     except Exception as exc:
         runtime.notify_error(TITLE, EMOJI, str(exc))
         raise
-    # Every list - the leader trades included (cash segment) - is the market-cap universe; `frames_all` (that plus every F&O stock) is kept for the F&O comparison in the research log.
+    # Every list - the leader trades apart, which use the larger line `big_leaders` - is the market-cap universe; `frames_all` (that plus every F&O stock) is kept for the F&O comparison in the research log.
     frames_all = frames
     if mcap_min:
         frames = {sym: df for sym, df in frames_all.items() if sym in big}
@@ -198,11 +205,13 @@ def main() -> None:
     except Exception as exc:  # noqa: BLE001
         logger.warning("SMA support list failed: %s", exc)
     try:                                                                  # the Swing tab's "High-range leader trades": every day's leaders traded by the Momentum rules, with entries, exits and what is held now
-        lead = leader_trades.history(frames, set(frames), fo)
+        lead_frames = {sym: df for sym, df in frames_all.items() if sym in fo or sym in big_leaders} if mcap_min else frames   # the leaders: F&O stocks plus the stocks above the larger line
+        logger.info("Leaders universe: %d stocks (%d F&O) above %d cr", len(lead_frames), sum(1 for s in lead_frames if s in fo), config.LEADERS_MCAP_MIN_CR)
+        lead = leader_trades.history(lead_frames, set(lead_frames), fo)
         secure.write_json(OUT_DIR / "leader_trades.json", lead)
         (OUT_DIR / "leader_hist" / "c").mkdir(parents=True, exist_ok=True)
         for symbol in lead["symbols"]:
-            secure.write_json(OUT_DIR / "leader_hist" / "c" / f"{symbol}.json", price_action_board.history_candles(frames[symbol]))
+            secure.write_json(OUT_DIR / "leader_hist" / "c" / f"{symbol}.json", price_action_board.history_candles(frames_all[symbol]))
         logger.info("Leader trades: %d trades in %d stocks, %d still held", len(lead["rows"]), len(lead["symbols"]), sum(1 for r in lead["rows"] if r[7] == 2))
     except Exception as exc:  # noqa: BLE001
         logger.warning("Leader trades failed: %s", exc)
