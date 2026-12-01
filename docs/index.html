@@ -2572,7 +2572,7 @@
     } else if (s.kind === "tlrc" && g.line) {                         // the falling resistance line through its swing highs, broken upward
       svg.appendChild(svgEl("line", { x1: x(xi(g.line[0])), y1: y(g.line[1]), x2: x(xi(g.line[2])), y2: y(g.line[3]), stroke: acc, "stroke-width": "1.8" }));
       (g.touches || []).forEach(function (q) { svg.appendChild(svgEl("circle", { cx: x(xi(q[0])), cy: y(q[1]), r: "3", fill: "var(--panel)", stroke: acc, "stroke-width": "2" })); });
-      svg.appendChild(svgEl("text", { x: x(xi(g.line[0])) + 6, y: y(g.line[1]) - 7, style: "fill:" + acc + ";font-weight:600" }, "Falling trendline (" + (g.touches || []).length + " touches)"));
+      svg.appendChild(svgEl("text", { x: x(xi(g.line[0])) + 6, y: y(g.line[1]) - 7, style: "fill:" + acc + ";font-weight:600" }, "Trendline (" + (g.touches || []).length + " touches)"));
     } else if (s.kind === "cup") {
       var cl = x(xi(g.left)), cb = x(xi(g.bottom)), cr = x(xi(g.right)), yb = y(g.bottom_px), yr = y(g.level);
       svg.appendChild(svgEl("path", { d: "M" + cl + " " + yr + " Q" + cb + " " + (2 * yb - yr) + " " + cr + " " + yr, fill: "none", stroke: acc, "stroke-width": "1.8" }));
@@ -2621,10 +2621,10 @@
       });
     }
     if (s.kind === "tlrc") {                                          // the breakout candle and the red candle that follows it
-      [[g.break_date, "Breakout", "var(--up)"], [g.red_date, "Red candle", "var(--ink)"]].forEach(function (mk) {
+      [[g.break_date, "Breakout", "var(--up)", 0], [g.red_date, "Red candle", "var(--ink)", 1]].forEach(function (mk) {
         var ci = xi(mk[0]), cc = cs[ci]; if (!cc) return; var cx = x(ci), cy = y(cc[2]) + 6;
         svg.appendChild(svgEl("polygon", { points: [cx - 5, cy + 7, cx + 5, cy + 7, cx, cy].join(","), fill: mk[2] }));
-        svg.appendChild(svgEl("text", { x: Math.min(cx, right - 70), y: cy + 20, "text-anchor": cx > right - 90 ? "end" : "middle", style: "fill:" + mk[2] + ";font-weight:700;font-size:11px" }, mk[1]));
+        svg.appendChild(svgEl("text", { x: cx - 6, y: cy + 20 + mk[3] * 13, "text-anchor": "end", style: "fill:" + mk[2] + ";font-weight:700;font-size:11px;paint-order:stroke;stroke:var(--panel);stroke-width:3px" }, mk[1]));       // stacked and drawn to the left: the two candles are usually side by side
       });
     }
     if (s.kind === "multiyear" && s.side !== "short") {                // the exit line: the weekly average of the weekly closes (a step line on the daily chart: it changes once a week)
