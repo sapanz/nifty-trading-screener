@@ -78,11 +78,26 @@ def _model_summary(listed: pd.DataFrame, model: dict | None, v: dict | None, cal
         wins, losses = r[r > 0].sum(), -r[r <= 0].sum()
         return {"n": int(len(g)), "hit": round(float(g["hit"].mean()) * 100, 1), "win": round(float((r > 0).mean()) * 100, 1), "avg_r": round(float(r.mean()), 2),
                 "pf": round(float(wins / losses), 2) if losses > 0 else None, "rr": round(float(g["rr"].median()), 1)}
+    def trail_stat(g: pd.DataFrame) -> dict:
+        g = g[g["x_out"].apply(lambda x: isinstance(x, str) and x != "open")] if "x_out" in g else g.iloc[:0]
+        if not len(g):
+            return {"n": 0, "win": 0.0, "avg_r": 0.0}
+        r = g["x_R"].to_numpy(float)
+        return {"n": int(len(g)), "win": round(float((r > 0).mean()) * 100, 1), "avg_r": round(float(r.mean()), 2)}
+    def tl_split(g: pd.DataFrame) -> dict:
+        """The trendline setup's record: all of it with its trailing exit, and split by the quality tag - each group also for the trades since 2024 (the gate was chosen on 2022-23)."""
+        q = g["q_ok"].fillna(False).astype(bool)
+
+        def grp(x: pd.DataFrame) -> dict:
+            late = x[x["date"].dt.year >= 2024]
+            return {**stat(x), "trail": trail_stat(x), "from2024": {"n": stat(late)["n"], "avg_r": stat(late)["avg_r"], "trail": trail_stat(late)}}
+        return {"trail": trail_stat(g), "quality": {"pass": grp(g[q]), "rest": grp(g[~q])}}
     out = {"n": int(len(listed)), "calibration": round(calibration, 2)}
     if not len(listed):
         return out
     out.update(all=stat(listed), first=listed["date"].min().strftime("%Y-%m-%d"), last=listed["date"].max().strftime("%Y-%m-%d"), stocks=int(listed["symbol"].nunique()),
-               by_kind=[{"kind": k, "side": sd, "name": name, **stat(listed[(listed["kind"] == k) & (listed["side"] == sd)])}
+               by_kind=[{"kind": k, "side": sd, "name": name, **stat(listed[(listed["kind"] == k) & (listed["side"] == sd)]),
+                         **(tl_split(listed[listed["kind"] == k]) if k == "tlrc" and "q_ok" in listed else {})}
                         for (k, sd), name in pa.NAMES.items() if ((listed["kind"] == k) & (listed["side"] == sd)).any()],
                by_side=[{"side": sd, **stat(listed[listed["side"] == sd])} for sd in ("long", "short") if (listed["side"] == sd).any()],
                by_year=[{"year": int(y), **stat(g)} for y, g in listed.groupby(listed["date"].dt.year)])
@@ -122,6 +137,10 @@ def history(ev: pd.DataFrame, fo: set[str] | None = None, sectors: dict[str, str
                "reward_pct": round(float(sg * (r.target / r.entry - 1) * 100), 2), "out": r.t_out, "exit_date": day(r.t_exit_date), "exit": round(float(r.t_exit), 2),
                "R": round(float(r.t_R), 2), "bars": int(r.t_bars), "vol": None if np.isnan(r.vol) else round(float(r.vol), 2), "with_market": bool(r.mkt50 == 1),
                "reason": r.why, "geo": r.geo, "cf": bool(getattr(r, "cf", False)), "tl_gap": None if getattr(r, "tl_gap", None) is None or pd.isna(r.tl_gap) else float(r.tl_gap)}
+        if r.kind == "tlrc":                                         # the quality tag, and the alternative (trailing) exit beside the target result
+            row["quality"] = bool(getattr(r, "q_ok", False))
+            if isinstance(getattr(r, "x_out", None), str):
+                row.update(R_trail=round(float(r.x_R), 2), out_trail=r.x_out, bars_trail=int(r.x_bars), exit_trail=round(float(r.x_exit), 2), exit_date_trail=day(r.x_exit_date))
         out.setdefault(int(r.date.year), []).append(row)
     return out
 
@@ -184,6 +203,8 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
     asof = max(pd.DatetimeIndex(df.index).normalize()[-1] for df in frames.values())
     summary = _model_summary(listed, model, v, calibration)
     record = {(r["kind"], r["side"]): {"n": r["n"], "hit": r["hit"], "win": r["win"], "avg_r": r["avg_r"]} for r in summary.get("by_kind", [])}     # each type's own past result
+    tl_rec = next((r for r in summary.get("by_kind", []) if r["kind"] == "tlrc"), None)                               # the trendline setup: a record for the quality ones and one for the rest, each with its trailing exit
+    breadth_now = float(ctx["breadth"].iloc[-1]) if "breadth" in ctx and len(ctx["breadth"]) else float("nan")
     rows, candles = [], {}
     for symbol, (triggers, pending) in scans.items():
         df = frames[symbol]
@@ -224,6 +245,14 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
             sma30 = pm.trend_sma(dates, df["close"].to_numpy(float)) if trend else None
             if not t["rr"] - miss > 0:
                 continue
+            quality, rec, rec_trail = None, record.get((t["kind"], t["side"])), None
+            if t["kind"] == "tlrc":
+                quality = pa.tl_quality(float(t["risk_pct"]), float(f["atr_pct"]), breadth_now, p)
+                grp = (tl_rec or {}).get("quality", {}).get("pass" if quality["ok"] else "rest")
+                if grp and grp["n"]:
+                    rec, rec_trail = {k: grp[k] for k in ("n", "hit", "win", "avg_r")}, grp["trail"]
+                elif tl_rec:
+                    rec_trail = tl_rec.get("trail")
             rows.append({
                 "symbol": symbol, "fo": symbol in fo, "sector": sectors.get(symbol), "kind": t["kind"], "side": t["side"],
                 "name": setup_name(t["kind"], t["side"], t["geo"]), "status": t["status"], "age": t["age"], "trigger_date": t["trigger_date"],
@@ -233,7 +262,7 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
                 "trail": {"weeks": pm.TREND_WEEKS, "sma": None if sma30 is None else round(sma30, 2)} if trend else None,
                 "vol": None if np.isnan(f["vol"]) else round(float(f["vol"]), 2), "above200": None if np.isnan(f["above200"]) else bool(f["above200"]),
                 "mom": None if np.isnan(mom_raw) else round(float(mom_raw) * 100), "market_up": market_up,
-                "oi": oi_tag(oi_store, symbol, df["close"], side=t["side"]) if symbol in fo else None, "record": record.get((t["kind"], t["side"])),
+                "oi": oi_tag(oi_store, symbol, df["close"], side=t["side"]) if symbol in fo else None, "record": rec, "quality": quality, "record_trail": rec_trail,
                 "macro": stock_macro.assess_stock(symbol, sectors.get(symbol), t["side"], macro_factors, world_for(symbol, sectors.get(symbol)), frames, sectors,
                                                   news_for(symbol), asof.date(), sector_news_for(sectors.get(symbol))), "vm": sc.value_migration(symbol, sectors.get(symbol), t["side"], flows, frames),
                 "catalysts": sc.catalysts(symbol, df, t["side"], meetings, actions, asof.date(), calendar_ok), "cf": bool(t.get("cf", False)), "tl_gap": t.get("tl_gap"), "geo": t["geo"]})
@@ -244,6 +273,6 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
     rows.sort(key=lambda r: (-r["rr"], r["risk_pct"], r["symbol"]))
     now = now or datetime.now()
     payload = {"asof": asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(timespec="seconds"), "universe": len(frames), "fo_count": sum(1 for s in frames if s in fo),
-               "min_rr": p.min_rr, "market_up": bool(ctx["mkt50"].iloc[-1]), "model": summary,
+               "min_rr": p.min_rr, "market_up": bool(ctx["mkt50"].iloc[-1]), "model": summary, "tl_quality": {"risk": p.tl_q_risk, "atr": p.tl_q_atr, "breadth": p.tl_q_breadth, "trail": p.tl_trail},
                "context": {"macro": list(macro_factors.values()), "sectors": flows, "calendar": bool(calendar_ok)}, "setups": rows}
     return payload, {"asof": payload["asof"], "stocks": candles}

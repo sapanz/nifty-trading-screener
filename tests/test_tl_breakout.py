@@ -158,3 +158,50 @@ def test_the_red_candle_wins_a_tie():
 
 def test_the_kind_is_registered():
     assert "tlrc" in pa.KINDS and pa.NAMES[("tlrc", "long")] == "Trendline breakout + pause"
+
+
+# ---------------------------------------------------------------- the quality tag and the trailing exit
+from signals import price_action_board as pb  # noqa: E402
+from signals import price_action_model as pm  # noqa: E402
+
+
+def test_the_quality_tag_needs_all_three_conditions():
+    p = pa.Params()
+    assert pa.tl_quality(4.0, 3.0, 0.5, p) == {"risk": True, "atr": True, "breadth": True, "ok": True}
+    assert not pa.tl_quality(3.9, 3.5, 0.6, p)["ok"] and not pa.tl_quality(5, 2.9, 0.6, p)["ok"] and not pa.tl_quality(5, 3.5, 0.49, p)["ok"]
+    assert pa.tl_quality(5, float("nan"), 0.6, p)["ok"] is False and pa.tl_quality(5, 3.5, None, p)["ok"] is False        # missing data is a fail
+
+
+def _bars(highs, lows, opens, closes):
+    return [np.array(x, float) for x in (opens, highs, lows, closes)]
+
+
+def test_the_trailing_exit_holds_the_initial_stop_then_trails_the_lows():
+    n = 40
+    o = np.full(n, 100.0); h = np.full(n, 101.0); l = np.full(n, 99.0); c = np.full(n, 100.5)
+    for k in range(1, n):                                                                     # a steady climb: the lows rise 1 a session
+        o[k], h[k], l[k], c[k] = 100 + k, 102 + k, 99.5 + k, 101 + k
+    r = pm.outcome_trail(o, h, l, c, 0, stop=95.0, trail=5, max_hold=30)
+    assert r["x_out"] == "time" and r["x_bars"] == 30 and r["x_R"] > 3                         # never stopped: closed after 30 sessions at a large gain
+    d = l.copy(); d[20] = 100.0                                                                # a sharp dip to 100 at session 20: far above the 95 stop, but under the trailing stop
+    r2 = pm.outcome_trail(o, h, d, c, 0, stop=95.0, trail=5, max_hold=30)
+    assert r2["x_out"] == "stop" and r2["x_exit_i"] == 20 and r2["x_exit"] == l[14:19].min() and r2["x_R"] > 0      # stopped at the trailed level (the lowest low of the 5 sessions that ended 2 sessions before)
+    e = o.copy(); e[2] = 90.0                                                                  # a gap down through the initial stop fills at the open
+    r3 = pm.outcome_trail(e, h, l, c, 0, stop=95.0, trail=5, max_hold=30)
+    assert r3["x_out"] == "stop" and r3["x_exit"] == 90.0 and r3["x_R"] < -1
+
+
+def test_events_and_history_rows_carry_the_quality_tag_and_the_trailing_result():
+    df, _, _ = frame(n_after=40)
+    ctx, ev, scans = pb.collect({"AAA": df})
+    tl = ev[ev["kind"] == "tlrc"]
+    assert len(tl) == 1 and bool(tl.iloc[0]["x_out"]) and not np.isnan(tl.iloc[0]["x_R"]) and "q_ok" in tl and not np.isnan(tl.iloc[0]["atr_pct"])
+    rows = [x for y in pb.history(ev).values() for x in y if x["kind"] == "tlrc"]
+    assert len(rows) == 1 and isinstance(rows[0]["quality"], bool) and {"R_trail", "out_trail", "bars_trail", "exit_trail", "exit_date_trail"} <= set(rows[0])
+
+
+def test_the_page_has_the_quality_filter_and_the_exit_choice():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    assert 'id="paQual"' in html and 'id="paExit"' in html and 'r.exitMode === "trail"' in html and "Quality tag: passed" in html and "QUALITY" in html
+    assert "(state.paQual === \"all\" || r.kind !== \"tlrc\" || r.quality)" in html

@@ -32,7 +32,9 @@ def context(frames: dict[str, pd.DataFrame]) -> dict:
     close = pd.DataFrame({s: df["close"].set_axis(pd.DatetimeIndex(df.index).normalize()) for s, df in frames.items()}).sort_index()
     index = (1 + close.pct_change(fill_method=None).mean(axis=1).fillna(0)).cumprod()
     rank = (close.pct_change(20, fill_method=None).rank(axis=1, pct=True) + close.pct_change(60, fill_method=None).rank(axis=1, pct=True)) / 2
-    return {"mkt50": index > index.rolling(50).mean(), "mkt200": index > index.rolling(200).mean(), "mom": rank}
+    ma = close.rolling(50).mean()
+    breadth = (close > ma).where(close.notna() & ma.notna()).mean(axis=1)               # the share of the universe above its own 50-session average
+    return {"mkt50": index > index.rolling(50).mean(), "mkt200": index > index.rolling(200).mean(), "mom": rank, "breadth": breadth}
 
 
 def _row(symbol: str, t: dict, date: pd.Timestamp, ctx: dict) -> dict:
@@ -45,7 +47,8 @@ def _row(symbol: str, t: dict, date: pd.Timestamp, ctx: dict) -> dict:
     row = {"symbol": symbol, "kind": t["kind"],  "side": "short" if short else "long", "date": date, "rr": t["rr"], "risk_pct": t["risk_pct"], "reward_pct": t["reward_pct"],
            "target_kind": t["target_kind"], "log_rr": float(np.log(max(t["rr"], 0.05))), "log_vol": float(np.log(np.clip(f["vol"], 0.2, 8))) if not np.isnan(f["vol"]) else np.nan,
            "vol": f["vol"], "mkt50": flip(float(bool(ctx["mkt50"].get(date, False)))), "mkt200": flip(float(bool(ctx["mkt200"].get(date, False)))),
-           "above200": flip(f["above200"]), "mom": flip(float(mom)), "off_high": -f["off_low"] if short else f["off_high"], "is_short": float(short), "cf": bool(t.get("cf", False)), "tl_gap": t.get("tl_gap")}
+           "above200": flip(f["above200"]), "mom": flip(float(mom)), "off_high": -f["off_low"] if short else f["off_high"], "is_short": float(short), "cf": bool(t.get("cf", False)), "tl_gap": t.get("tl_gap"),
+           "atr_pct": f.get("atr_pct", np.nan), "breadth": float(ctx["breadth"].get(date, np.nan)) if "breadth" in ctx else np.nan}
     row.update({f"is_{k}": float(t["kind"] == k) for k in KIND_FLAGS})
     return row
 
@@ -80,6 +83,30 @@ def outcome(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, i: int, 
             break
     return {"entry": float(entry), "exit": float(exit_px), "R": float(sg * (exit_px - entry) / risk - COST_PCT / 100 * entry / risk), "hit": reason == "target", "reason": reason,
             "bars": j - (i + 1), "rr_actual": float(sg * (target - entry) / risk), "entry_i": i + 1, "exit_i": j}
+
+
+def outcome_trail(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, i: int, stop: float, trail: int, max_hold: int) -> dict | None:
+    """The trendline setup's alternative exit: the same entry (the open of i+1) and stop, no target; once `trail` sessions have passed since the entry the stop moves up under the
+    lowest low of the last `trail` sessions (it never moves down). Stop first, gaps fill at the open, closed at the close after `max_hold` sessions."""
+    n = len(c)
+    if i + 1 >= n:
+        return None
+    entry = o[i + 1]
+    risk = entry - stop
+    if not risk > 0:
+        return None
+    cur, last = stop, min(i + 1 + max_hold, n - 1)
+    exit_px, reason, j = c[last], "time" if last == i + 1 + max_hold else "open", last
+    for k in range(i + 1, last + 1):
+        if k > i + 1 and o[k] <= cur:
+            exit_px, reason, j = o[k], "stop", k
+            break
+        if l[k] <= cur:
+            exit_px, reason, j = cur, "stop", k
+            break
+        if k - trail >= i + 1:
+            cur = max(cur, float(l[k - trail:k].min()))
+    return {"x_exit": float(exit_px), "x_R": float((exit_px - entry) / risk - COST_PCT / 100 * entry / risk), "x_out": reason, "x_bars": j - (i + 1), "x_exit_i": j}
 
 
 # ---------------------------------------------------------------- the trend exit (multi-year breakouts)
@@ -151,7 +178,14 @@ def collect(frames: dict[str, pd.DataFrame], ctx: dict | None = None, p: pa.Para
             # the trade as it is taken: a target for most kinds (same as the fixed-target view the probability is fitted on), the trend exit for the others
             tr = outcome_trend(o, h, l, c, t["i"], t["stop"], flags) if t["kind"] in TREND_KINDS and t.get("side", "long") == "long" else \
                 {"t_exit": res["exit"], "t_R": res["R"], "t_out": res["reason"], "t_bars": res["bars"], "t_exit_i": res["exit_i"]}
-            rows.append({**_row(symbol, t, dates[t["i"]], ctx), **res, **tr, "exit_date": dates[res["exit_i"]], "entry_date": dates[res["entry_i"]], "t_exit_date": dates[tr["t_exit_i"]],
+            extra = {}
+            if t["kind"] == "tlrc":                                                        # the trendline setup: its quality tag and the alternative (trailing) exit, shown beside the target result
+                row0 = _row(symbol, t, dates[t["i"]], ctx)
+                extra = {"q_ok": pa.tl_quality((res["entry"] - t["stop"]) / res["entry"] * 100, row0["atr_pct"], row0["breadth"], p)["ok"]}
+                tx = outcome_trail(o, h, l, c, t["i"], t["stop"], p.tl_trail, p.tl_trail_hold)
+                if tx:
+                    extra.update(tx, x_exit_date=dates[tx["x_exit_i"]])
+            rows.append({**_row(symbol, t, dates[t["i"]], ctx), **res, **tr, **extra, "exit_date": dates[res["exit_i"]], "entry_date": dates[res["entry_i"]], "t_exit_date": dates[tr["t_exit_i"]],
                          "stop": t["stop"], "target": t["target"], "why": t["reason"], "geo": t["geo"]})          # the plan and the reason, for the backtest view
     return pd.DataFrame(rows), scans
 

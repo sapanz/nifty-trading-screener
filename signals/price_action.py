@@ -116,6 +116,11 @@ class Params:
     tl_trigger_days: int = 3            # ... and the trigger (a daily close above the pause's high) within this many sessions of it
     tl_spacing: int = 10                # sessions between two breakouts of the same stock
     tl_rr: float = 3.0                  # the target: this many times the risk (the stop is under the pause's low)
+    tl_q_risk: float = 4.0              # the quality tag: the stop is at least this % below the entry ...
+    tl_q_atr: float = 3.0               # ... the stock's average daily range (14-day ATR) is at least this % of its price ...
+    tl_q_breadth: float = 0.5           # ... and at least this share of the market-cap universe is above its own short-term average (market breadth)
+    tl_trail: int = 20                  # the alternative exit: the stop moves up under the lowest low of the last 20 sessions (once 20 sessions have passed since the entry), no target ...
+    tl_trail_hold: int = 60             # ... and the trade is closed after this many sessions
 
 
 
@@ -684,6 +689,14 @@ def plan(ref: float, stop: float, wH: np.ndarray, w: int, height: float, level: 
             "rr": (target - ref) / risk}
 
 
+def tl_quality(risk_pct: float, atr_pct: float, breadth: float, p: Params = Params()) -> dict:
+    """The trendline setup's quality tag. Calm stocks and tight stops lose: the stop sits inside the normal daily noise, and in a weak market the breakouts fail more. Picked on the
+    2022-23 trades and held out on 2024-26 (the rest of those years: -0.2R to -0.3R a trade, the quality ones about 0 to +0.1R). Missing data counts as a fail."""
+    ok = lambda x, lo: bool(x is not None and not (isinstance(x, float) and np.isnan(x)) and x >= lo)      # noqa: E731
+    parts = {"risk": ok(risk_pct, p.tl_q_risk), "atr": ok(atr_pct, p.tl_q_atr), "breadth": ok(breadth, p.tl_q_breadth)}
+    return {**parts, "ok": all(parts.values())}
+
+
 def plan_multiple(ref: float, stop: float, rr: float, p: Params) -> dict | None:
     """Stop / target for an entry at `ref` when the target is a fixed multiple of the risk (the user's own trendline setup). None when the risk is outside the limits."""
     risk = ref - stop
@@ -698,7 +711,9 @@ def _features(d: dict, i: int) -> dict:
     vol = v[i] / v[i - 20:i].mean() if i >= 20 and v[i - 20:i].mean() > 0 else np.nan
     sma200 = c[i - 199:i + 1].mean() if i >= 199 else np.nan
     hi252, lo252 = d["h"][max(0, i - 251):i + 1].max(), d["l"][max(0, i - 251):i + 1].min()
-    return {"vol": float(vol), "above200": float(c[i] > sma200) if not np.isnan(sma200) else np.nan, "off_high": float(c[i] / hi252 - 1), "off_low": float(c[i] / lo252 - 1),
+    tr = np.maximum.reduce([d["h"][i - 13:i + 1] - d["l"][i - 13:i + 1], np.abs(d["h"][i - 13:i + 1] - d["c"][i - 14:i]), np.abs(d["l"][i - 13:i + 1] - d["c"][i - 14:i])]) if i >= 14 else None
+    atr_pct = float(tr.mean() / c[i] * 100) if tr is not None else np.nan
+    return {"atr_pct": atr_pct, "vol": float(vol), "above200": float(c[i] > sma200) if not np.isnan(sma200) else np.nan, "off_high": float(c[i] / hi252 - 1), "off_low": float(c[i] / lo252 - 1),
             "r60": float(c[i] / c[i - 60] - 1) if i >= 60 else np.nan, "day_move": float(c[i] / c[i - 1] - 1) if i else np.nan}
 
 
