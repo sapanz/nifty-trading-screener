@@ -1,0 +1,66 @@
+name: Research intraday
+
+# Manual, research only: 5-minute candles of the F&O stocks, intraday setups simulated on them and an option's return modelled - results go to the log, nothing is published.
+# Logs in to Upstox, so it refuses to start in market hours (a second login cuts off the live dashboard's token).
+on:
+  workflow_dispatch:
+    inputs:
+      months:
+        description: "Months of 5-minute candles"
+        type: number
+        default: 24
+      symbol_limit:
+        description: "Only the first N F&O symbols (0 = all)"
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Not in market hours
+        run: |
+          now=$(TZ=Asia/Kolkata date +%H%M); dow=$(TZ=Asia/Kolkata date +%u)
+          if [ "$dow" -le 5 ] && [ "$now" -ge 0840 ] && [ "$now" -lt 1545 ]; then echo "Market hours ($now IST) - not starting"; exit 1; fi
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install -r requirements.txt
+
+      - name: Install Playwright's Chromium (for automated Upstox login)
+        run: playwright install --with-deps chromium
+
+      - name: Log in to Upstox (TOTP)
+        env:
+          UPSTOX_CLIENT_ID: ${{ secrets.UPSTOX_CLIENT_ID }}
+          UPSTOX_CLIENT_SECRET: ${{ secrets.UPSTOX_CLIENT_SECRET }}
+          UPSTOX_REDIRECT_URI: ${{ secrets.UPSTOX_REDIRECT_URI }}
+          UPSTOX_MOBILE_NUMBER: ${{ secrets.UPSTOX_MOBILE_NUMBER }}
+          UPSTOX_TOTP_SECRET: ${{ secrets.UPSTOX_TOTP_SECRET }}
+          UPSTOX_PIN: ${{ secrets.UPSTOX_PIN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scripts/login_upstox.py
+
+      - name: Upload login failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstox-login-failure
+          path: |
+            upstox_login_failure.png
+            upstox_login_failure.html
+          if-no-files-found: ignore
+
+      - name: Run the intraday research
+        env:
+          RI_MONTHS: ${{ inputs.months }}
+          RI_SYMBOL_LIMIT: ${{ inputs.symbol_limit }}
+        run: python scripts/research_intraday.py
