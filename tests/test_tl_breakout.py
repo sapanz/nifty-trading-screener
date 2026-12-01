@@ -65,6 +65,7 @@ def test_trigger_stop_and_target():
     assert abs(s["target"] - (df["close"].iloc[285] + 3 * risk)) < 1e-9
     g = s["geo"]
     assert g["break_date"] == df.index[t].strftime("%Y-%m-%d") and g["red_date"] == df.index[r].strftime("%Y-%m-%d") and len(g["touches"]) == 4 and g["line"][1] > g["line"][3]
+    assert abs(s["f"]["vol"] - 3.0) < 1e-9                                                   # the volume carried is the breakout candle's (3x), not the trigger day's
     assert "falling trendline through 4 swing highs over 77 sessions" in s["reason"] and "3.0x its average volume" in s["reason"] and "SMA" not in s["reason"].upper()
 
 
@@ -73,7 +74,7 @@ def test_armed_while_the_trigger_close_has_not_come():
     trig, pend = _tlrc(df.iloc[:r + 1])                                                      # the red candle is the last bar
     assert not trig and len(pend) == 1
     p = pend[0]
-    assert abs(p["entry"] - df["high"].iloc[r] * 1.003) < 1e-9 and "waiting for a daily close above" in p["reason"] and p["rr"] == 3.0
+    assert abs(p["entry"] - df["high"].iloc[r] * 1.003) < 1e-9 and "waiting for a daily close above" in p["reason"] and p["rr"] == 3.0 and abs(p["f"]["vol"] - 3.0) < 1e-9
 
 
 def test_the_breakout_needs_volume():

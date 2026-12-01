@@ -967,7 +967,7 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         if pl is None:
             continue
         geo, why = tl_item(s, i)
-        triggers.append({"kind": "tlrc", "side": "long", "i": i, "w": w, "level": float(d["h"][s["pv"]]), **pl, "geo": geo, "f": _features(d, i),
+        triggers.append({"kind": "tlrc", "side": "long", "i": i, "w": w, "level": float(d["h"][s["pv"]]), **pl, "geo": geo, "f": {**_features(d, i), "vol": float(s["vol"])},          # the volume shown is the BREAKOUT candle's, not the trigger day's
                          "reason": why + f"; daily close {d['c'][i]:,.1f} above its high"})
     w_now = int(wk_of[n - 1]) if n else -1
     for s in tl_wait:
@@ -978,7 +978,7 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         if pl is None:
             continue
         geo, why = tl_item(s, n - 1)
-        pending.append({"kind": "tlrc", "side": "long", "i": n - 1, "w": w_now, "level": float(d["h"][s["pv"]]), "entry": entry, **pl, "geo": geo, "f": _features(d, n - 1),
+        pending.append({"kind": "tlrc", "side": "long", "i": n - 1, "w": w_now, "level": float(d["h"][s["pv"]]), "entry": entry, **pl, "geo": geo, "f": {**_features(d, n - 1), "vol": float(s["vol"])},
                         "reason": why + f"; waiting for a daily close above {d['h'][s['pv']]:,.1f} (stop under {d['l'][s['pv']]:,.1f})"})
     # --- a multi-year high broken, then its first retest holds as support (long only)
     mr, mp = mretest_scan(d, p)
