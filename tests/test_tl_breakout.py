@@ -99,17 +99,15 @@ def test_a_broken_low_cancels_the_setup():
     assert _tlrc(df)[0] == []
 
 
-def test_the_uptrend_needs_a_rising_short_term_average():
+def test_no_moving_average_is_needed():
     df, t, _ = frame()
-    assert tb.sma(df["close"].to_numpy(float), 21)[t] > tb.sma(df["close"].to_numpy(float), 21)[t - 5] and len(_tlrc(df)[0]) == 1
-    falling = df.copy()                                                                        # the closes 30-9 sessions before the breakout sit just under the line:
-    cols = falling.columns.get_loc("close")                                                    # the short-term average is now higher 5 sessions earlier than at the breakout
+    assert not any("sma" in f.lower() for f in pa.Params.__dataclass_fields__ if f.startswith("tl_"))      # the rule has no moving-average setting
+    falling = df.copy()                                                                        # the closes 30-9 sessions before the breakout sit just under the line (the average is not rising)
+    cols = falling.columns.get_loc("close")
     for k in range(t - 30, t - 8):
         if k not in (245, 265):
             falling.iloc[k, cols] = min(df["close"].iloc[k] * 1.1, 0.99 * (220 - 0.4 * (k - 205)))
-    fast = tb.sma(falling["close"].to_numpy(float), 21)
-    assert fast[t] < fast[t - 5]
-    assert _tlrc(falling)[0] == []
+    assert len(_tlrc(falling)[0]) == 1
 
 
 def test_the_kind_is_registered():

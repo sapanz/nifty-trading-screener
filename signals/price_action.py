@@ -16,8 +16,7 @@ Thirteen kinds, all but the last found on COMPLETED weekly candles and triggered
   zone (short)  SHORT, F&O only: a weekly supply zone (resistance) - price rallied into it and a daily close comes back out below it; stop above the zone. Carries
             "cf": a daily falling-resistance trendline runs through the zone (+/- 1%), the Swing tab's confluence.
   flag (short)  SHORT, F&O only: bear flag - a fall of 20%+ in 8 weeks or fewer, then a 2-6 week bounce that keeps more than half of it; trigger = a daily close below the fall's low.
-  tlrc      Trendline breakout + red candle (long, the user's own rule - signals/tl_breakout.py): a stock in a daily uptrend (a close above a rising short-term average) breaks a
-            falling trendline (3+ touches) on a green candle with high volume; the next red candle or doji holds above the line; the trigger is a daily close above that candle's
+  tlrc      Trendline breakout + red candle (long, the user's own rule - signals/tl_breakout.py): a stock breaks a falling daily trendline (3+ touches) on a green candle with high volume; the next red candle or doji holds above the line; the trigger is a daily close above that candle's
             high, the stop just under its low, the target 3x the risk.
   trendline     SHORT, F&O only: a rising daily trendline through at least 3 swing lows (signals/trendlines.find_break, daily settings) is broken by a red daily close.
   double / triple / hs / flag  the reversal and continuation shapes, restored at the user's request: W pattern / M pattern (double bottom / top), triple bottom / top,
@@ -105,10 +104,7 @@ class Params:
     rng_short_sma: bool = False         # ... and whether the second tier also needs the weekly 30 SMA rising
     rng_sma_weeks: int = 4              # the weekly 30 SMA must be rising: higher than this many weeks earlier (0 = no check; none until Nov 2026)
     multiyear_min_weeks: int = 52       # the old high must be at least a year old (it was 26 weeks until Nov 2026: a 9-month-old high is not "multi-year")
-    tl_fast_sma: int = 21               # the trendline breakout + red candle (long): uptrend = a close above this daily average, rising (higher than `tl_rising` sessions ago) ...
-    tl_rising: int = 5
-    tl_above_long: bool = True          # ... and above the 200-session average
-    tl_min_vol: float = 1.5             # the breakout candle's volume as a multiple of its 20-day average, at least this (0 = no check)
+    tl_min_vol: float = 1.5             # the trendline breakout + red candle (long): the breakout candle's volume as a multiple of its 20-day average, at least this (0 = no check)
     tl_lookback: int = 160              # the falling line starts at the highest high of the last 160 sessions (the latest 10 excluded) ...
     tl_touches: int = 3                 # ... runs through at least this many swing highs (each within `tl_tol` of the line) ...
     tl_tol: float = 0.025
@@ -950,7 +946,7 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
                 waiting.append({"kind": "retest", "side": side, "i": n - 1, "w": w, "level": float(d["h"][j] if long else d["l"][j]), "entry": entry, **pl, "geo": retest_geo(t, d, dates), "f": _features(d, n - 1),
                                 "reason": retest_why(t, d, dates) + f"; waiting for a daily close {'above' if long else 'below'} {d['h'][j] if long else d['l'][j]:,.1f}"})
         pending.extend(one_per_retest(waiting))
-    # --- the user's trendline breakout + red candle (long): a falling line broken on volume in an uptrend, the next red candle / doji holds, a daily close above its high triggers
+    # --- the user's trendline breakout + red candle (long): a falling line broken on volume, the next red candle / doji holds, a daily close above its high triggers
     tl_hit, tl_wait = tl_breakout.scan(d["o"], d["h"], d["l"], d["c"], d["v"], p)
     day = lambda x: dates[x].strftime("%Y-%m-%d")                               # noqa: E731
 
@@ -959,8 +955,8 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         at_end = d["h"][a] + ln["slope"] * (end - a)
         geo = {"from": day(a), "to": day(end), "level": round(float(d["h"][pv]), 2), "base": round(float(d["l"][pv]), 2), "line": [day(a), round(float(d["h"][a]), 2), day(end), round(float(at_end), 2)],
                "touches": [[day(j), round(float(d["h"][j]), 2)] for j in ln["touches"]], "break_date": day(t), "red_date": day(pv)}
-        why = (f"falling trendline through {len(ln['touches'])} swing highs over {ln['span']} sessions, broken on {dates[t].strftime('%d %b')} by a green candle on {s['vol']:.1f}x its average volume "
-               f"with the stock in an uptrend; red candle on {dates[pv].strftime('%d %b')} (high {d['h'][pv]:,.1f}, low {d['l'][pv]:,.1f}) held above the line")
+        why = (f"falling trendline through {len(ln['touches'])} swing highs over {ln['span']} sessions, broken on {dates[t].strftime('%d %b')} by a green candle on {s['vol']:.1f}x its average volume; "
+               f"red candle on {dates[pv].strftime('%d %b')} (high {d['h'][pv]:,.1f}, low {d['l'][pv]:,.1f}) held above the line")
         return geo, why
     for s in tl_hit:
         i = s["i"]

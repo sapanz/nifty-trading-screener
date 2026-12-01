@@ -1,12 +1,11 @@
 """Falling-trendline breakout + red candle (long): the user's own setup, found on DAILY candles.
 
-  1. The stock is in an uptrend: the close is above a RISING short-term average (the 21-session average is higher than 5 sessions earlier) and above its long-term average.
-  2. A falling trendline - from the highest high of the last `lookback` sessions through at least `min_touch` later swing highs (each within `tol` of the line) - with no close
+  1. A falling trendline - from the highest high of the last `lookback` sessions through at least `min_touch` later swing highs (each within `tol` of the line) - with no close
      meaningfully above it since the anchor.
-  3. A green breakout candle that closes above the line (the session before closed on or under it) and above the highest close of the last 5 sessions, on at least
+  2. A green breakout candle that closes above the line (the session before closed on or under it) and above the highest close of the last 5 sessions, on at least
      `min_vol` times its 20-day average volume.
-  4. Within `wait` sessions a red candle or a doji (body at most a quarter of its range) that stays above the line (its low no more than 3% under it).
-  5. The trigger: a daily close above that candle's high within `trigger_days` sessions (the low of the candle is not broken first). The stop is just under the candle's low,
+  3. Within `wait` sessions a red candle or a doji (body at most a quarter of its range) that stays above the line (its low no more than 3% under it).
+  4. The trigger: a daily close above that candle's high within `trigger_days` sessions (the low of the candle is not broken first). The stop is just under the candle's low,
      the target is `rr` times the risk above the entry.
 
 `scan` returns (setups that triggered, setups armed right now); `price_action.scan_stock` turns them into triggers / pending rows. Nothing looks ahead: every test at session
@@ -53,26 +52,16 @@ def falling_line(h: np.ndarray, c: np.ndarray, t: int, lookback: int = 160, tol:
     return best[1] if best else None
 
 
-def sma(x: np.ndarray, n: int) -> np.ndarray:
-    return pd.Series(x).rolling(n).mean().to_numpy()
-
-
 def scan(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, v: np.ndarray, p, first: int = 210) -> tuple[list[dict], list[dict]]:
     """(triggered setups, armed setups). Each: t (breakout session), pv (the red candle), i (the trigger session, None while armed), line {a, slope, touches, span}, vol."""
     n = len(c)
     if n < first + 20:
         return [], []
-    fast = sma(c, p.tl_fast_sma)
-    slow = sma(c, 200)
     v20 = pd.Series(v).rolling(20).mean().shift(1).to_numpy()
     out, armed, last_t = [], [], -10 ** 9
     for t in range(first, n - 1):
         if t - last_t < p.tl_spacing or not (c[t] > o[t] and c[t] > c[t - 5:t].max()):
             continue
-        if np.isnan(fast[t]) or np.isnan(fast[t - p.tl_rising]) or not (c[t] > fast[t] > fast[t - p.tl_rising]):
-            continue                                                # the uptrend: above a rising short-term average ...
-        if p.tl_above_long and not (c[t] > slow[t]):
-            continue                                                # ... and above the long-term one
         vol = v[t] / v20[t] if v20[t] and not np.isnan(v20[t]) else np.nan
         if p.tl_min_vol and not vol >= p.tl_min_vol:
             continue                                                # the breakout candle's volume is too thin
