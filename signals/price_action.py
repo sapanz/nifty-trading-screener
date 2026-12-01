@@ -1,6 +1,6 @@
 """Price-action setups: weekly structure, traded on the daily chart (long side, plus the bearish setups below).
 
-Twelve kinds, all found on COMPLETED weekly candles and triggered by a DAILY close outside the structure:
+Thirteen kinds, all but the last found on COMPLETED weekly candles and triggered by a DAILY close outside the structure:
   multiyear a close above the highest weekly high of the last 2-5 years, set at least 52 weeks ago (a high more than a year old).
   mretest   a multi-year high (set at least a year before) is broken by a daily close, price moves away from it and comes back into the OLD-HIGH ZONE (the old high -2% .. +2%) for
             the FIRST time and holds there (a close inside or above the zone, in the upper half of the candle); the trigger is a close above that candle's high, the stop just under that candle's low (`mr_stop_zone` puts it under the whole
@@ -16,6 +16,9 @@ Twelve kinds, all found on COMPLETED weekly candles and triggered by a DAILY clo
   zone (short)  SHORT, F&O only: a weekly supply zone (resistance) - price rallied into it and a daily close comes back out below it; stop above the zone. Carries
             "cf": a daily falling-resistance trendline runs through the zone (+/- 1%), the Swing tab's confluence.
   flag (short)  SHORT, F&O only: bear flag - a fall of 20%+ in 8 weeks or fewer, then a 2-6 week bounce that keeps more than half of it; trigger = a daily close below the fall's low.
+  tlrc      Trendline breakout + red candle (long, the user's own rule - signals/tl_breakout.py): a stock in a daily uptrend (a close above a rising short-term average) breaks a
+            falling trendline (3+ touches) on a green candle with high volume; the next red candle or doji holds above the line; the trigger is a daily close above that candle's
+            high, the stop just under its low, the target 3x the risk.
   trendline     SHORT, F&O only: a rising daily trendline through at least 3 swing lows (signals/trendlines.find_break, daily settings) is broken by a red daily close.
   double / triple / hs / flag  the reversal and continuation shapes, restored at the user's request: W pattern / M pattern (double bottom / top), triple bottom / top,
             inverse head and shoulders / head and shoulders, bull flag / bear flag. Long = a daily close above the neckline (or the flag's pole top); the bearish twin
@@ -39,16 +42,18 @@ import numpy as np
 import pandas as pd
 
 from signals import swing_trendlines
+from signals import tl_breakout
 from signals.trendlines import daily_params, find_break, swing_lows
 from signals.weekly_zone_backtest import Params as ZoneParams
 from signals.weekly_zone_backtest import find_zones, weekly_bars
 
-KINDS = ("zone", "range", "triangle", "cup", "multiyear", "retest", "flag", "trendline", "double", "hs", "triple", "mretest")
+KINDS = ("zone", "range", "triangle", "cup", "multiyear", "retest", "flag", "trendline", "double", "hs", "triple", "mretest", "tlrc")
 NAMES = {("zone", "long"): "Weekly support zone", ("range", "long"): "Weekly range breakout", ("triangle", "long"): "Triangle breakout", ("cup", "long"): "Cup and handle",
          ("multiyear", "long"): "Multi-year breakout", ("mretest", "long"): "Multi-year high retest", ("retest", "short"): "Breakdown retest (short)", ("retest", "long"): "Breakout retest",
          ("zone", "short"): "Weekly resistance zone (short)", ("flag", "short"): "Bear flag (short)", ("trendline", "short"): "Trendline breakdown (short)",
          ("flag", "long"): "Bull flag", ("double", "long"): "W pattern (double bottom)", ("double", "short"): "M pattern (double top)",
-         ("hs", "long"): "Inverse head and shoulders", ("hs", "short"): "Head and shoulders", ("triple", "long"): "Triple bottom", ("triple", "short"): "Triple top"}
+         ("hs", "long"): "Inverse head and shoulders", ("hs", "short"): "Head and shoulders", ("triple", "long"): "Triple bottom", ("triple", "short"): "Triple top",
+         ("tlrc", "long"): "Trendline breakout + red candle"}
 KIND_NAMES = {k: next(n for (kk, _), n in NAMES.items() if kk == k) for k in KINDS}    # the name of each kind (its long side when it has one)
 
 
@@ -100,6 +105,18 @@ class Params:
     rng_short_sma: bool = False         # ... and whether the second tier also needs the weekly 30 SMA rising
     rng_sma_weeks: int = 4              # the weekly 30 SMA must be rising: higher than this many weeks earlier (0 = no check; none until Nov 2026)
     multiyear_min_weeks: int = 52       # the old high must be at least a year old (it was 26 weeks until Nov 2026: a 9-month-old high is not "multi-year")
+    tl_fast_sma: int = 21               # the trendline breakout + red candle (long): uptrend = a close above this daily average, rising (higher than `tl_rising` sessions ago) ...
+    tl_rising: int = 5
+    tl_above_long: bool = True          # ... and above the 200-session average
+    tl_min_vol: float = 1.5             # the breakout candle's volume as a multiple of its 20-day average, at least this (0 = no check)
+    tl_lookback: int = 160              # the falling line starts at the highest high of the last 160 sessions (the latest 10 excluded) ...
+    tl_touches: int = 3                 # ... runs through at least this many swing highs (each within `tl_tol` of the line) ...
+    tl_tol: float = 0.025
+    tl_min_span: int = 25               # ... and is at least this many sessions long
+    tl_wait: int = 5                    # the red candle / doji comes within this many sessions of the breakout ...
+    tl_trigger_days: int = 3            # ... and the trigger (a daily close above its high) within this many sessions of the candle
+    tl_spacing: int = 10                # sessions between two breakouts of the same stock
+    tl_rr: float = 3.0                  # the target: this many times the risk (the stop is under the red candle's low)
 
 
 
@@ -668,6 +685,14 @@ def plan(ref: float, stop: float, wH: np.ndarray, w: int, height: float, level: 
             "rr": (target - ref) / risk}
 
 
+def plan_multiple(ref: float, stop: float, rr: float, p: Params) -> dict | None:
+    """Stop / target for an entry at `ref` when the target is a fixed multiple of the risk (the user's own trendline setup). None when the risk is outside the limits."""
+    risk = ref - stop
+    if not risk > 0 or not (p.min_risk_pct <= risk / ref * 100 <= p.max_risk_pct):
+        return None
+    return {"stop": float(stop), "target": float(ref + rr * risk), "target_kind": "multiple", "risk_pct": risk / ref * 100, "reward_pct": rr * risk / ref * 100, "rr": float(rr)}
+
+
 # ---------------------------------------------------------------- one stock
 def _features(d: dict, i: int) -> dict:
     c, v = d["c"], d["v"]
@@ -925,6 +950,40 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
                 waiting.append({"kind": "retest", "side": side, "i": n - 1, "w": w, "level": float(d["h"][j] if long else d["l"][j]), "entry": entry, **pl, "geo": retest_geo(t, d, dates), "f": _features(d, n - 1),
                                 "reason": retest_why(t, d, dates) + f"; waiting for a daily close {'above' if long else 'below'} {d['h'][j] if long else d['l'][j]:,.1f}"})
         pending.extend(one_per_retest(waiting))
+    # --- the user's trendline breakout + red candle (long): a falling line broken on volume in an uptrend, the next red candle / doji holds, a daily close above its high triggers
+    tl_hit, tl_wait = tl_breakout.scan(d["o"], d["h"], d["l"], d["c"], d["v"], p)
+    day = lambda x: dates[x].strftime("%Y-%m-%d")                               # noqa: E731
+
+    def tl_item(s: dict, end: int) -> tuple[dict, str]:
+        ln, a, t, pv = s["line"], s["line"]["a"], s["t"], s["pv"]
+        at_end = d["h"][a] + ln["slope"] * (end - a)
+        geo = {"from": day(a), "to": day(end), "level": round(float(d["h"][pv]), 2), "base": round(float(d["l"][pv]), 2), "line": [day(a), round(float(d["h"][a]), 2), day(end), round(float(at_end), 2)],
+               "touches": [[day(j), round(float(d["h"][j]), 2)] for j in ln["touches"]], "break_date": day(t), "red_date": day(pv)}
+        why = (f"falling trendline through {len(ln['touches'])} swing highs over {ln['span']} sessions, broken on {dates[t].strftime('%d %b')} by a green candle on {s['vol']:.1f}x its average volume "
+               f"with the stock in an uptrend; red candle on {dates[pv].strftime('%d %b')} (high {d['h'][pv]:,.1f}, low {d['l'][pv]:,.1f}) held above the line")
+        return geo, why
+    for s in tl_hit:
+        i = s["i"]
+        w = int(wk_of[i])
+        if i < 260 or w < 40:
+            continue
+        pl = plan_multiple(d["c"][i], d["l"][s["pv"]] * (1 - buf), p.tl_rr, p)
+        if pl is None:
+            continue
+        geo, why = tl_item(s, i)
+        triggers.append({"kind": "tlrc", "side": "long", "i": i, "w": w, "level": float(d["h"][s["pv"]]), **pl, "geo": geo, "f": _features(d, i),
+                         "reason": why + f"; daily close {d['c'][i]:,.1f} above its high"})
+    w_now = int(wk_of[n - 1]) if n else -1
+    for s in tl_wait:
+        if n - 1 < 260 or w_now < 40:
+            continue
+        entry = d["h"][s["pv"]] * (1 + buf)
+        pl = plan_multiple(entry, d["l"][s["pv"]] * (1 - buf), p.tl_rr, p)
+        if pl is None:
+            continue
+        geo, why = tl_item(s, n - 1)
+        pending.append({"kind": "tlrc", "side": "long", "i": n - 1, "w": w_now, "level": float(d["h"][s["pv"]]), "entry": entry, **pl, "geo": geo, "f": _features(d, n - 1),
+                        "reason": why + f"; waiting for a daily close above {d['h'][s['pv']]:,.1f} (stop under {d['l'][s['pv']]:,.1f})"})
     # --- a multi-year high broken, then its first retest holds as support (long only)
     mr, mp = mretest_scan(d, p)
     for t in mr:
