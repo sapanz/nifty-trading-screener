@@ -382,7 +382,7 @@
     <div class="controls">
       <label><input type="checkbox" id="paFo"> F&amp;O stocks only</label>
       <label><input type="checkbox" id="paGroup"> One row per stock</label>
-      <label>Setup <select id="paKind" aria-label="Kind of setup"><option value="all">All</option><option value="zone">Weekly support / resistance zone</option><option value="range">Weekly range breakout</option><option value="triangle">Triangle breakout</option><option value="cup">Cup and handle</option><option value="multiyear">Multi-year breakout</option><option value="mretest">Multi-year high retest</option><option value="tlrc">Trendline breakout + red candle</option><option value="retest">Break and retest (range / zone / trendline)</option><option value="double">W / M pattern (double bottom / top)</option><option value="hs">Head and shoulders (and inverse)</option><option value="triple">Triple bottom / top</option><option value="flag">Bull / bear flag</option><option value="trendline">Trendline breakdown (short)</option></select></label>
+      <label>Setup <select id="paKind" aria-label="Kind of setup"><option value="all">All</option><option value="zone">Weekly support / resistance zone</option><option value="range">Weekly range breakout</option><option value="triangle">Triangle breakout</option><option value="cup">Cup and handle</option><option value="multiyear">Multi-year breakout</option><option value="mretest">Multi-year high retest</option><option value="tlrc">Trendline breakout + pause</option><option value="retest">Break and retest (range / zone / trendline)</option><option value="double">W / M pattern (double bottom / top)</option><option value="hs">Head and shoulders (and inverse)</option><option value="triple">Triple bottom / top</option><option value="flag">Bull / bear flag</option><option value="trendline">Trendline breakdown (short)</option></select></label>
       <label>Direction <select id="paSide" aria-label="Long or short setups"><option value="all">Long and short</option><option value="long">Long only</option><option value="short">Short only (F&amp;O)</option></select></label>
       <label><input type="checkbox" id="paCf"> Zone + trendline only</label>
       <label class="histOnly" hidden>Year <select id="paYear" aria-label="Year the setup triggered"></select></label>
@@ -2620,8 +2620,12 @@
         svg.appendChild(svgEl("text", { x: Math.min(cx, right - 70), y: rl ? cy + 20 : cy - 10, "text-anchor": cx > right - 90 ? "end" : "middle", style: "fill:" + rcol + ";font-weight:700;font-size:11px" }, mk[1]));
       });
     }
-    if (s.kind === "tlrc") {                                          // the breakout candle and the red candle that follows it
-      [[g.break_date, "Breakout", "var(--up)", 0], [g.red_date, "Red candle", "var(--ink)", 1]].forEach(function (mk) {
+    if (s.kind === "tlrc") {                                          // the breakout candle and the pause that follows it (a red candle, or a small range)
+      if (g.halt === "range" && g.halt_to) {
+        var hx0 = x(xi(g.red_date)) - pw / N * 0.5, hx1 = x(xi(g.halt_to)) + pw / N * 0.5;
+        svg.appendChild(svgEl("rect", { x: hx0, y: y(g.level), width: Math.max(hx1 - hx0, 4), height: Math.max(y(g.base) - y(g.level), 2), fill: "none", stroke: "var(--ink)", "stroke-dasharray": "4 3", "stroke-width": "1.2" }));
+      }
+      [[g.break_date, "Breakout", "var(--up)", 0], [g.red_date, g.halt === "range" ? "Range" : "Red candle", "var(--ink)", 1]].forEach(function (mk) {
         var ci = xi(mk[0]), cc = cs[ci]; if (!cc) return; var cx = x(ci), cy = y(cc[2]) + 6;
         svg.appendChild(svgEl("polygon", { points: [cx - 5, cy + 7, cx + 5, cy + 7, cx, cy].join(","), fill: mk[2] }));
         svg.appendChild(svgEl("text", { x: cx - 6, y: cy + 20 + mk[3] * 13, "text-anchor": "end", style: "fill:" + mk[2] + ";font-weight:700;font-size:11px;paint-order:stroke;stroke:var(--panel);stroke-width:3px" }, mk[1]));       // stacked and drawn to the left: the two candles are usually side by side
@@ -2643,7 +2647,7 @@
       }
     }
     var labels = [{ p: s.target, t: s.kind === "multiyear" && s.side !== "short" ? "Ref. move" : "Target", c: "var(--up)" }, { p: s.entry, t: "Entry", c: "var(--ink)" }, { p: s.stop, t: "Stop", c: "var(--down)" }];
-    if (Math.abs(g.level / s.entry - 1) > 0.004) labels.push({ p: g.level, t: s.kind === "retest" || s.kind === "mretest" ? (s.side === "long" ? "Retest high" : "Failure low") : s.kind === "zone" ? (s.side === "short" ? "Zone low" : "Zone top") : s.kind === "trendline" ? "Trendline" : s.kind === "tlrc" ? "Red high" : g.pts && s.kind !== "multiyear" && s.kind !== "flag" ? "Neckline" : s.side === "short" ? "Breakdown" : "Breakout", c: acc });
+    if (Math.abs(g.level / s.entry - 1) > 0.004) labels.push({ p: g.level, t: s.kind === "retest" || s.kind === "mretest" ? (s.side === "long" ? "Retest high" : "Failure low") : s.kind === "zone" ? (s.side === "short" ? "Zone low" : "Zone top") : s.kind === "trendline" ? "Trendline" : s.kind === "tlrc" ? (g.halt === "range" ? "Range high" : "Red high") : g.pts && s.kind !== "multiyear" && s.kind !== "flag" ? "Neckline" : s.side === "short" ? "Breakdown" : "Breakout", c: acc });
     if ((s.kind === "retest" || s.kind === "mretest") && Math.abs(g.floor / s.entry - 1) > 0.004) labels.push({ p: g.floor, t: g.source === "trendline" ? "Broken line" : g.source === "multiyear" ? "Old high" : s.side === "long" ? "Broken ceiling" : "Broken floor", c: s.side === "long" ? "var(--up)" : "var(--down)" });
     if (hist) {                                                     // where the trade ended
       var ec = hist.R > 0 ? "var(--up)" : "var(--down)", ex = x(xi(hist.exit_date)), ey = y(hist.exit);

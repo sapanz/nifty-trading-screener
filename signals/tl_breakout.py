@@ -4,9 +4,10 @@
      meaningfully above it since the anchor.
   2. A green breakout candle that closes above the line (the session before closed on or under it) and above the highest close of the last 5 sessions, on at least
      `min_vol` times its 20-day average volume.
-  3. Within `wait` sessions a red candle or a doji (body at most a quarter of its range) that stays above the line (its low no more than 3% under it).
-  4. The trigger: a daily close above that candle's high within `trigger_days` sessions (the low of the candle is not broken first). The stop is just under the candle's low,
-     the target is `rr` times the risk above the entry.
+  3. A pause: within `wait` sessions a red candle or a doji (body at most a quarter of its range) that stays above the line (its low no more than 3% under it), OR a halt right
+     after the breakout - 2 to `halt_days` candles inside a box no taller than `halt_range`, none of them far under the line.
+  4. The trigger: a daily close above the pause's high within `trigger_days` sessions (its low is not broken first). The stop is just under the pause's low (the candle's or the
+     box's), the target is `rr` times the risk above the entry.
 
 `scan` returns (setups that triggered, setups armed right now); `price_action.scan_stock` turns them into triggers / pending rows. Nothing looks ahead: every test at session
 t uses candles up to t, a swing high is confirmed only `K` sessions later.
@@ -52,8 +53,50 @@ def falling_line(h: np.ndarray, c: np.ndarray, t: int, lookback: int = 160, tol:
     return best[1] if best else None
 
 
+def _red_path(o, h, l, c, t, at, p, n) -> dict | None:
+    """The first red candle / doji within `wait` sessions after the breakout (its low no more than 3% under the line), and what became of it:
+    triggered (a close above its high within `trigger_days` sessions, its low not broken first), armed (still waiting) or dead (None)."""
+    pv = None
+    for k in range(t + 1, min(t + 1 + p.tl_wait, n)):
+        rng = h[k] - l[k]
+        if (c[k] < o[k] or (rng > 0 and abs(c[k] - o[k]) <= 0.25 * rng)) and l[k] >= at(k) * 0.97:
+            pv = k
+            break
+        if c[k] < at(k) * 0.97:
+            return None                                             # it fell back through the line: the breakout failed
+    if pv is None:
+        return None
+    rec = {"kind": "red", "start": pv, "end": pv, "hi": float(h[pv]), "lo": float(l[pv]), "n": 1}
+    for k in range(pv + 1, min(pv + 1 + p.tl_trigger_days, n)):
+        if l[k] < l[pv]:
+            return None                                             # the candle's low is broken before the trigger: no setup
+        if c[k] > h[pv]:
+            return {**rec, "i": k}
+    if pv + p.tl_trigger_days >= n and not any(l[k] < l[pv] for k in range(pv + 1, n)):
+        return {**rec, "i": None}                                   # fresh, its high not yet closed above, its low intact
+    return None
+
+
+def _halt_path(o, h, l, c, t, at, p, n) -> dict | None:
+    """A halt right after the breakout: 2 to `halt_days` candles that stay inside a box no taller than `halt_range` (of its high), none of them more than 3% under the line.
+    Triggered by a daily close above the box's high (the trigger candle's low not under the box's low); armed while the box is still forming on the last candles."""
+    for d in range(t + 3, min(t + 2 + p.tl_halt_days, n + 1)):
+        box_h, box_l = float(h[t + 1:d].max()), float(l[t + 1:d].min())
+        if (box_h - box_l) / box_h > p.tl_halt_range or any(l[k] < at(k) * 0.97 for k in range(t + 1, d)):
+            return None                                             # too loose (it is trending, not halting) or it dipped well under the line
+        if d == n:                                                  # the box runs to the last candle: armed
+            return {"kind": "range", "start": t + 1, "end": d - 1, "hi": box_h, "lo": box_l, "n": d - 1 - t, "i": None}
+        if l[d] < box_l:
+            return None                                             # the box is broken before a trigger
+        if c[d] > box_h:
+            return {"kind": "range", "start": t + 1, "end": d - 1, "hi": box_h, "lo": box_l, "n": d - 1 - t, "i": d}
+    return None
+
+
 def scan(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, v: np.ndarray, p, first: int = 210) -> tuple[list[dict], list[dict]]:
-    """(triggered setups, armed setups). Each: t (breakout session), pv (the red candle), i (the trigger session, None while armed), line {a, slope, touches, span}, vol."""
+    """(triggered setups, armed setups). Each: t (breakout session), kind ("red" candle or "range" halt), start / end (the halt's first and last candle), hi / lo (its high and low),
+    n (candles), i (the trigger session, None while armed), line {a, slope, touches, span}, vol. When both a red candle and a range qualify for one breakout the earlier trigger wins
+    (the red candle on a tie)."""
     n = len(c)
     if n < first + 20:
         return [], []
@@ -73,26 +116,10 @@ def scan(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, v: np.ndarr
         if not (c[t] > at(t) and c[t - 1] <= at(t - 1) * 1.003):
             continue
         last_t = t
-        pv = None
-        for k in range(t + 1, min(t + 1 + p.tl_wait, n)):
-            rng = h[k] - l[k]
-            if (c[k] < o[k] or (rng > 0 and abs(c[k] - o[k]) <= 0.25 * rng)) and l[k] >= at(k) * 0.97:
-                pv = k
-                break
-            if c[k] < at(k) * 0.97:
-                break                                               # it fell back through the line: the breakout failed
-        if pv is None:
-            continue
-        rec = {"t": t, "pv": pv, "line": ln, "vol": float(vol)}
-        trig = None
-        for k in range(pv + 1, min(pv + 1 + p.tl_trigger_days, n)):
-            if l[k] < l[pv]:
-                break                                               # the candle's low is broken before the trigger: no setup
-            if c[k] > h[pv]:
-                trig = k
-                break
-        if trig is not None:
-            out.append({**rec, "i": trig})
-        elif pv + p.tl_trigger_days >= n and not any(l[k] < l[pv] for k in range(pv + 1, n)):
-            armed.append({**rec, "i": None})                        # the candle is fresh, its high not yet closed above, its low intact
+        found = [x for x in (_red_path(o, h, l, c, t, at, p, n), _halt_path(o, h, l, c, t, at, p, n) if p.tl_halt else None) if x is not None]
+        done = [x for x in found if x["i"] is not None]
+        if done:
+            out.append({"t": t, "line": ln, "vol": float(vol), **min(done, key=lambda x: (x["i"], x["kind"] != "red"))})
+        elif found:
+            armed.append({"t": t, "line": ln, "vol": float(vol), **min(found, key=lambda x: x["kind"] != "red")})
     return out, armed

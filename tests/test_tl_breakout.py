@@ -1,4 +1,4 @@
-"""The user's trendline breakout + red candle (signals/tl_breakout.py, kind "tlrc" in signals/price_action.py), on a hand-built series."""
+"""The user's trendline breakout + pause (a red candle, or a small range) (signals/tl_breakout.py, kind "tlrc" in signals/price_action.py), on a hand-built series."""
 import numpy as np, pandas as pd
 from signals import price_action as pa
 from signals import tl_breakout as tb
@@ -85,7 +85,7 @@ def test_the_breakout_needs_volume():
 
 def test_a_green_candle_is_not_the_red_candle():
     df, _, _ = frame(red_after=False)
-    assert _tlrc(df)[0] == []
+    assert _tlrc(df, tl_halt=False)[0] == []                                                  # (with halts on, the quiet candles that follow can still form a small range)
 
 
 def test_the_line_needs_enough_touches():
@@ -97,7 +97,11 @@ def test_a_broken_low_cancels_the_setup():
     df, _, r = frame()
     df = df.copy()
     df.iloc[r + 1, df.columns.get_loc("low")] = df["low"].iloc[r] * 0.99                       # the red candle's low is taken out before a close above its high
-    assert _tlrc(df)[0] == []
+    assert _tlrc(df, tl_halt=False)[0] == []                                                  # (with halts on, the two candles are a box with a lower low and still trigger)
+    dh, t = _halt_frame()
+    dh = dh.copy()
+    dh.iloc[t + 4, dh.columns.get_loc("low")] = 189.5                                          # the trigger candle undercuts the box's low: the box is broken
+    assert _tlrc(dh)[0] == []
 
 
 def test_no_moving_average_is_needed():
@@ -111,5 +115,46 @@ def test_no_moving_average_is_needed():
     assert len(_tlrc(falling)[0]) == 1
 
 
+def _halt_frame():
+    """The same breakout, but instead of a red candle the price halts for 3 green candles in a tight box (190.6-192.3) and then closes above it."""
+    df, t, _ = frame()
+    df = df.copy()
+    rows = [(191.0, 192.0, 190.6, 191.6), (191.2, 192.2, 190.8, 191.8), (191.4, 192.3, 190.9, 192.0), (192.0, 193.8, 191.9, 193.5)]       # open, high, low, close of t+1 .. t+4
+    for k, (o_, h_, l_, c_) in enumerate(rows, start=1):
+        df.iloc[t + k, [df.columns.get_loc(x) for x in ("open", "high", "low", "close")]] = [o_, h_, l_, c_]
+    return df, t
+
+
+def test_a_small_range_after_the_breakout_is_a_pause_too():
+    df, t = _halt_frame()
+    trig, pend = _tlrc(df)
+    assert len(trig) == 1 and not pend
+    s = trig[0]
+    assert s["i"] == t + 4 and s["level"] == 192.3 and abs(s["stop"] - 190.6 * (1 - 0.003)) < 1e-9
+    g = s["geo"]
+    assert g["halt"] == "range" and g["halt_n"] == 3 and g["red_date"] == df.index[t + 1].strftime("%Y-%m-%d") and g["halt_to"] == df.index[t + 3].strftime("%Y-%m-%d")
+    assert "3-candle range" in s["reason"] and "190.6-192.3" in s["reason"]
+    assert _tlrc(df, tl_halt=False)[0] == []                                                  # with the halt switched off nothing is found (no red candle in it)
+
+
+def test_a_forming_range_is_armed():
+    df, t = _halt_frame()
+    trig, pend = _tlrc(df.iloc[:t + 4])                                                       # the box is still forming on the last candle
+    assert not trig and len(pend) == 1
+    p = pend[0]
+    assert p["geo"]["halt"] == "range" and abs(p["entry"] - 192.3 * 1.003) < 1e-9 and "waiting for a daily close above 192.3" in p["reason"]
+
+
+def test_a_range_that_is_too_tall_is_not_a_halt():
+    df, t = _halt_frame()
+    assert _tlrc(df, tl_halt_range=0.004)[0] == []                                            # the box is 0.9% tall: a 0.4% limit rejects it
+
+
+def test_the_red_candle_wins_a_tie():
+    df, _, _ = frame()
+    s = _tlrc(df)[0][0]
+    assert s["geo"]["halt"] == "red"                                                          # both a red candle and a range trigger on the same session: the red candle is kept
+
+
 def test_the_kind_is_registered():
-    assert "tlrc" in pa.KINDS and pa.NAMES[("tlrc", "long")] == "Trendline breakout + red candle"
+    assert "tlrc" in pa.KINDS and pa.NAMES[("tlrc", "long")] == "Trendline breakout + pause"
