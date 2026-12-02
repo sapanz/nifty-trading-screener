@@ -156,6 +156,28 @@ def test_the_red_candle_wins_a_tie():
     assert s["geo"]["halt"] == "red"                                                          # both a red candle and a range trigger on the same session: the red candle is kept
 
 
+def test_the_line_must_be_falling_enough():
+    df, t, _ = frame()
+    assert len(_tlrc(df)[0]) == 1                                                             # the line falls 14% from its start to the breakout
+    assert _tlrc(df, tl_min_fall=20) == ([], [])                                              # a line that must fall 20% is not this one
+
+
+def test_a_high_poking_through_the_line_rejects_it():
+    df, t, _ = frame()
+    h, c = df["high"].to_numpy(float).copy(), df["close"].to_numpy(float)
+    assert tb.falling_line(h, c, t)["a"] == 205
+    k = 235                                                                                    # a swing high 3% above the line between the touches
+    h[k] = (220 - 0.4 * (k - 205)) * 1.03
+    ln = tb.falling_line(h, c, t)
+    assert ln is None or ln["a"] != 205                                                       # the 205 line is not a resistance line any more
+
+
+def test_only_highs_before_the_breakout_are_touches():
+    df, t, _ = frame()
+    ln = tb.falling_line(df["high"].to_numpy(float), df["close"].to_numpy(float), t)
+    assert max(ln["touches"]) <= t - tb.K and min(ln["touches"]) == ln["a"]
+
+
 def test_the_kind_is_registered():
     assert "tlrc" in pa.KINDS and pa.NAMES[("tlrc", "long")] == "Trendline breakout + pause"
 

@@ -1,7 +1,7 @@
 """Falling-trendline breakout + red candle (long): the user's own setup, found on DAILY candles.
 
-  1. A falling trendline - from the highest high of the last `lookback` sessions through at least `min_touch` later swing highs (each within `tol` of the line) - with no close
-     meaningfully above it since the anchor.
+  1. A falling trendline drawn by eye (see `falling_line`): from a prominent swing high through later, lower swing highs, above every high since its start, touched by at least
+     `min_touch` swing highs (each within `tol` of it, all before the breakout) and falling at least `min_fall`% from its start to the breakout.
   2. A green breakout candle that closes above the line (the session before closed on or under it) and above the highest close of the last 5 sessions, on at least
      `min_vol` times its 20-day average volume.
   3. A pause: within `wait` sessions a red candle or a doji (body at most a quarter of its range) that stays above the line (its low no more than 3% under it), OR a halt right
@@ -24,33 +24,47 @@ def swing_highs(h: np.ndarray, lo: int, hi: int) -> list[int]:
     return [i for i in range(max(lo, K), hi - K + 1) if h[i] > h[i - K:i].max() and h[i] >= h[i + 1:i + K + 1].max()]
 
 
-def falling_line(h: np.ndarray, c: np.ndarray, t: int, lookback: int = 160, tol: float = 0.025, min_touch: int = 3, min_span: int = 25) -> dict | None:
-    """The best falling line as of session t (candles up to t only): anchored on the highest high of the last `lookback` sessions (the most recent 10 excluded), through later
-    swing highs. The line with the most touches wins, the longer one on a tie. {a, b, slope, touches [indices], span} or None."""
+def falling_line(h: np.ndarray, c: np.ndarray, t: int, lookback: int = 160, tol: float = 0.012, min_touch: int = 3, min_span: int = 25, poke: float = 0.010,
+                 top_frac: float = 0.90, min_gap: int = 5, min_fall: float = 4.0) -> dict | None:
+    """The falling resistance line as of session t (candles up to t only), drawn the way it is drawn by eye:
+      - it starts at a prominent swing high (within `top_frac` of the highest high of the last `lookback` sessions, the latest 10 excluded) and runs through a later, lower swing high;
+      - it sits ABOVE every high since its start (none pokes through by more than `poke`) and no close is more than 1.2% over it;
+      - at least `min_touch` swing highs touch it (each within `tol` of the line, at least 3 sessions apart) - only highs that came BEFORE session t count, so a high made in
+        the rally after the line broke is never a touch;
+      - it must be falling: at least `min_fall` percent lower at t than where it started (a nearly flat line is a resistance level, not a trendline).
+    The line with the most touches wins, the longer one on a tie. {a, b, slope, touches [indices], span} or None."""
     lo = max(K, t - lookback)
     win = h[lo:t - 10]
     if len(win) < 30:
         return None
-    a = lo + int(np.argmax(win))
-    if a > t - min_span:
-        return None
-    piv = [p for p in swing_highs(h, a + 6, t - K) if h[p] < h[a]]
+    piv = swing_highs(h, lo, t - K)
+    anchors = [p for p in piv if p <= t - min_span and h[p] >= top_frac * win.max()]
     best = None
-    xs = np.arange(a, t)
-    for b in piv:
-        slope = (h[b] - h[a]) / (b - a)
-        if slope >= 0:
-            continue
-        line = h[a] + slope * (xs - a)
-        if (c[a:t] > line * 1.012).any():
-            continue                                                # a close well above the line since the anchor: it is not holding as resistance
-        touches = [p for p in [a] + piv if abs(h[p] - (h[a] + slope * (p - a))) <= tol * (h[a] + slope * (p - a))]
-        if len(touches) < min_touch:
-            continue
-        key = (len(touches), t - a)
-        if best is None or key > best[0]:
-            best = (key, {"a": a, "b": b, "slope": float(slope), "touches": touches, "span": t - a})
-    return best[1] if best else None
+    xs = np.arange(t + 1)
+    for a in anchors:
+        for b in [p for p in piv if p >= a + min_gap and h[p] < h[a]]:
+            slope = (h[b] - h[a]) / (b - a)
+            if slope >= 0:
+                continue
+            line = h[a] + slope * (xs[a:t + 1] - a)
+            if (h[a:t] > line[:-1] * (1 + poke)).any() or (c[a:t] > line[:-1] * 1.012).any():
+                continue                                            # a high pokes through it, or a close well above it: it is not holding as resistance
+            touches = [a]
+            for q in piv:
+                at_q = h[a] + slope * (q - a)
+                if q > a and abs(h[q] - at_q) <= tol * at_q and q - touches[-1] >= 3:
+                    touches.append(q)
+            if len(touches) < min_touch:
+                continue
+            key = (len(touches), t - a)
+            if best is None or key > best[0]:
+                best = (key, {"a": a, "b": b, "slope": float(slope), "touches": touches, "span": t - a})
+    if best is None:
+        return None
+    ln = best[1]
+    if (-ln["slope"] * (t - ln["a"])) / h[ln["a"]] * 100 < min_fall:
+        return None
+    return ln
 
 
 def _red_path(o, h, l, c, t, at, p, n) -> dict | None:
@@ -108,7 +122,7 @@ def scan(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, v: np.ndarr
         vol = v[t] / v20[t] if v20[t] and not np.isnan(v20[t]) else np.nan
         if p.tl_min_vol and not vol >= p.tl_min_vol:
             continue                                                # the breakout candle's volume is too thin
-        ln = falling_line(h, c, t, p.tl_lookback, p.tl_tol, p.tl_touches, p.tl_min_span)
+        ln = falling_line(h, c, t, p.tl_lookback, p.tl_tol, p.tl_touches, p.tl_min_span, p.tl_poke, p.tl_anchor_frac, min_fall=p.tl_min_fall)
         if ln is None:
             continue
         a, slope = ln["a"], ln["slope"]
