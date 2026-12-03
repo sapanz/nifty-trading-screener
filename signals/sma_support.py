@@ -18,7 +18,9 @@ Short rules are everything flipped: the average clearly FALLING (lower than 3 se
 (average below the 50-day average and the close below it / close below the average and the average below where it was 20 weeks ago), a RED candle closing at or
 below the average with its HIGH within 1.5% (3%) below it (and no more than 3% (5%) above it), the sector below its own falling average.
 
-WEEKLY LONG (the 30-week strategy, since Dec 2026): no sector test; a green weekly candle takes support on the rising 30-week average (rules above, volume ratio recorded);
+WEEKLY LONG (the 30-week strategy, since Dec 2026): no sector test; a green weekly candle takes support on the rising 30-week average (rules above, volume ratio recorded; the
+candle may close up to `close_under_pct` = 1% UNDER the average - a green candle that is very near it is still support: 2,922 instead of 2,680 trades in the backtest, the same
+quality, and 2024-26 with breadth >= 70% and volume +1.6% instead of +1.3% a trade);
 buy above its high the next week; the STOP is the lower of the signal candle's low and the previous week's low (0.1% under it); NO target - the trade is held while price
 stays above the average and is sold at the next session's (Monday's) open after the first WEEKLY CLOSE below the 30-week average (or at the stop, a gap through it fills at
 the open). Each setup carries the market breadth of its week - the share of the stocks in the list's universe whose weekly close is above their own 30-week average - and the
@@ -43,7 +45,8 @@ MIN_RR, DEFAULT_RR, MAX_RR = 1.5, 3.0, 4.0
 SECTOR_MIN_STOCKS = 3
 TF = {
     "D": dict(n=21, slope_bars=10, slope_pct=1.0, short_up=3, near_pct=1.5, below_pct=3.0, min_risk=0.5, max_risk=8.0, max_hold=20, vol_default=1.5, name="moving average"),
-    "W": dict(n=30, slope_bars=8, slope_pct=1.0, short_up=4, near_pct=3.0, below_pct=5.0, min_risk=1.0, max_risk=8.0, max_hold=130, vol_default=1.2, name="moving average"),
+    "W": dict(n=30, slope_bars=8, slope_pct=1.0, short_up=4, near_pct=3.0, below_pct=5.0, min_risk=1.0, max_risk=8.0, max_hold=130, vol_default=1.2, name="moving average",
+              close_under_pct=1.0),            # the weekly LONG also takes a green candle that closes up to this % UNDER the average (it is still support); 0 = at or above only
 }
 SIDES = ("long", "short")
 P = pa.Params()
@@ -160,9 +163,11 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
     else:
         rising = lambda a, b, c: a < b and a / c - 1 <= -cfg["slope_pct"] / 100           # noqa: E731
 
+    under = cfg.get("close_under_pct", 0.0) / 100 if (long and tf == "W") else 0.0       # the weekly long: a close slightly under the average still counts
+
     def candle_ok(o, h, l, c, s):
         if long:
-            return c > o and c >= s and l <= s * (1 + cfg["near_pct"] / 100) and l >= s * (1 - cfg["below_pct"] / 100)
+            return c > o and c >= s * (1 - under) and l <= s * (1 + cfg["near_pct"] / 100) and l >= s * (1 - cfg["below_pct"] / 100)
         return c < o and c <= s and h >= s * (1 - cfg["near_pct"] / 100) and h <= s * (1 + cfg["below_pct"] / 100)
 
     def trigger(h, l):
@@ -200,7 +205,7 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             s = wsma[w]
             if np.isnan(wsma[w - sb]):
                 continue
-            trend = (wC[w] > s and (w < 50 or s > wsma[w - 20])) if long else (wC[w] < s and (w < 50 or s < wsma[w - 20]))
+            trend = (wC[w] > s * (1 - under) and (w < 50 or s > wsma[w - 20])) if long else (wC[w] < s and (w < 50 or s < wsma[w - 20]))
             if not (rising(s, wsma[w - up_n], wsma[w - sb]) and trend and candle_ok(wO[w], wH[w], wL[w], wC[w], s)):
                 continue
             entry, stop = trigger(wH[w], wL[w])
@@ -217,7 +222,7 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             base = np.nanmean(wV[w - 20:w]) if w >= 20 else np.nan
             out.append({"tf": "W", "side": side, "i": int(np.searchsorted(dates.values, wdates.values[w], side="right")) - 1, "w": w, "date": wdates[w], "sma": float(s),
                         "slope": float((s / wsma[w - sb] - 1) * 100), "entry": entry, "stop": stop, **pl, "vr": float(wV[w] / base) if base and base > 0 else None,
-                        "sector_ok": _asof(sector_flag, wdates[w])})
+                        "close_pct": float((wC[w] / s - 1) * 100), "sector_ok": _asof(sector_flag, wdates[w])})
     return out
 
 
@@ -443,7 +448,8 @@ def reason(r: dict, cfg: dict) -> str:
     vol = "" if r["vr"] is None else f"; volume {r['vr']:.1f}x its {'20-day' if r['tf'] == 'D' else '20-week'} average"
     tf = "daily" if r["tf"] == "D" else "weekly"
     if long and r["tf"] == "W":
-        return (f"green weekly candle on the {cfg['name']} ({r['sma']:,.1f}, up {r['slope']:.1f}% over {cfg['slope_bars']} {unit}); buy above its high {r['entry']:,.1f}, "
+        under = f", closed {abs(r['close_pct']):.1f}% under it" if r.get("close_pct", 0) < 0 else ""
+        return (f"green weekly candle on the {cfg['name']} ({r['sma']:,.1f}, up {r['slope']:.1f}% over {cfg['slope_bars']} {unit}{under}); buy above its high {r['entry']:,.1f}, "
                 f"stop {r['stop']:,.1f} under the lower of its low and the previous week's low; no target - sell at the next Monday's open after the first weekly close under the average{vol}")
     if long:
         return (f"green {tf} candle on the {cfg['name']} ({r['sma']:,.1f}, up {r['slope']:.1f}% over {cfg['slope_bars']} {unit}); "

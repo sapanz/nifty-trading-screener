@@ -325,7 +325,7 @@ def test_page_filters_the_live_list_and_the_backtest_on_the_weekly_average_and_t
 
 
 # ---------------------------------------------------------------- the weekly long (the 30-week strategy)
-def _weekly_world(climb=115, after=9, crash=True, flat_after=3):
+def _weekly_world(climb=115, after=9, crash=True, flat_after=3, close_under=None):
     """A daily series built from weekly bars: a 1% a week climb, a pullback (-2.5% a week) until the close is within 2% of the 30-week average, a GREEN weekly candle on the average
     (the signal week; the week before has the lower low), `after` weeks of climbing, then - with `crash` - a week that closes just under the average, and flat weeks after it."""
     bars = []                                                                    # (open, high, low, close) per week
@@ -343,9 +343,14 @@ def _weekly_world(climb=115, after=9, crash=True, flat_after=3):
     prev_low_week = len(bars) - 1
     closes = [b[3] for b in bars]
     sma0 = np.mean(closes[-29:])
-    c = 1.03 * sma0
-    new_sma = (np.sum(closes[-29:]) + c) / 30
-    add(p, c, h=c * 1.004, l=new_sma * 1.01); p = c                              # the signal week: a green candle on the average, its low just above it
+    if close_under is None:
+        c = 1.03 * sma0
+        new_sma = (np.sum(closes[-29:]) + c) / 30
+        add(p, c, h=c * 1.004, l=new_sma * 1.01)                                 # the signal week: a green candle on the average, its low just above it
+    else:                                                                        # a green candle that closes `close_under` UNDER the average (the open is lower still)
+        c = (1 - close_under) * np.sum(closes[-29:]) / (30 - (1 - close_under))
+        add(c * 0.985, c, h=c * 1.004, l=c * 0.99)
+    p = c
     sig_week = len(bars) - 1
     for _ in range(after):
         add(p, p * 1.01); p *= 1.01
@@ -446,3 +451,19 @@ def test_the_page_has_the_breadth_filter_the_weekly_preset_and_ignores_the_secto
     for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 18", "r.sector_ok || smaWeeklyLong()", "r[C.sec] === 1 || smaWeeklyLong()", "r[C.br] >= smaBrMin()",
                    '"Sold after a weekly close under the average"', "if (r.trail) {"):
         assert needle in html, needle
+
+
+def test_a_green_weekly_candle_closing_just_under_the_average_is_still_support(monkeypatch):
+    near, w, _, _ = _weekly_world(close_under=0.006)
+    wk, wsma = ss._weekly(near)
+    assert wk["close"].iloc[w] < wsma[w] and wk["close"].iloc[w] > wk["open"].iloc[w]                  # green, and under the average
+    hit = [x for x in ss.signals(near, "W", None, "long") if x["w"] == w]
+    assert len(hit) == 1 and -1.0 <= hit[0]["close_pct"] < 0 and "closed 0.6% under it" in ss.reason({**hit[0], "side": "long", "tf": "W"}, ss.TF["W"])
+    assert ss.outcome(near, hit[0]) is not None
+    far, w2, _, _ = _weekly_world(close_under=0.016)                                                   # 1.6% under: too far
+    assert not [x for x in ss.signals(far, "W", None, "long") if x["w"] == w2]
+    monkeypatch.setitem(ss.TF["W"], "close_under_pct", 0.0)                                            # with the allowance at 0 the 0.6% case is not a signal either
+    assert not [x for x in ss.signals(near, "W", None, "long") if x["w"] == w]
+    on_it, w3, _, _ = _weekly_world()
+    assert [x for x in ss.signals(on_it, "W", None, "long") if x["w"] == w3]                           # a close above the average is a signal with or without the allowance
+    assert not [x for x in ss.signals(near, "D", None, "long") if x.get("close_pct") is not None]       # the daily list is untouched
