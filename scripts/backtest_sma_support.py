@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Backtest of the SMA support / resistance trades (signals/sma_support.py): LONG - a green candle on a rising 21-day (daily) or 30-week (weekly) average,
-buy above its high, stop below its low; SHORT - the bear mirror (a red candle under a falling average, sell below its low, stop above its high); target = the
+buy above its high, stop below its low (the weekly long: the lower of its low and the previous week's low, no sector test, no target - held until a weekly close under the
+30-week average and sold at the next open; reported by volume and by market breadth); SHORT - the bear mirror (a red candle under a falling average, sell below its low, stop above its high); target = the
 next weekly resistance / support (when it pays 1.5 R) else 3 R. Prints, per side and timeframe, the trades by sector support, by 20-day volume ratio, per year, against the equal-weight index, with a month-block bootstrap. Needs the research data:
 
   python scripts/backtest_sma_support.py /path/to/equity_daily.csv.gz /path/to/swing.json
@@ -26,6 +27,7 @@ def load(csv: str, swing_json: str):
 def trades(frames, sectors):
     flags = ss.sector_flags(frames, sectors)
     tables = ss.collect_trend_tables(frames, sectors)                         # the trend rank of a daily long signal
+    breadth = ss.breadth_weekly(frames)                                       # the market breadth of a weekly signal's week
     close = pd.DataFrame({s: df["close"] for s, df in frames.items()}).sort_index()
     idx = (1 + close.pct_change(fill_method=None).mean(axis=1).fillna(0)).cumprod()
     rows = []
@@ -42,7 +44,7 @@ def trades(frames, sectors):
                     a, b = dates[tr["entry_i"]], dates[tr["exit_i"]]
                     move = (idx.asof(b) / idx.asof(a) - 1) * 100
                     rows.append({"tf": tf, "side": side, "sym": sym, "date": sig["date"], "year": sig["date"].year, "pct": pct, "R": r, "sector": sig["sector_ok"], "vr": sig["vr"],
-                                 "rr": sig["rr"], "kind": sig["target_kind"], "tr": ss.trend_rank(sig, tables) if tf == "D" and side == "long" else -1, "out": tr["reason"], "bars": tr["exit_i"] - tr["entry_i"],
+                                 "rr": sig["rr"], "kind": sig["target_kind"], "br": ss.breadth_at(breadth, sig["date"]) if tf == "W" else None, "tr": ss.trend_rank(sig, tables) if tf == "D" and side == "long" else -1, "out": tr["reason"], "bars": tr["exit_i"] - tr["entry_i"],
                                  "idx": move if side == "long" else -move})              # the index move that helps / hurts the trade
     return pd.DataFrame(rows)
 
@@ -60,6 +62,16 @@ def main(csv: str, swing_json: str) -> None:
         name = {"D": "DAILY 21-day average", "W": "WEEKLY 30-week average"}[tf]
         t = d[(d.tf == tf) & (d.side == side)]
         print(f"\n===== {side.upper()} - {name}")
+        if side == "long" and tf == "W":                                       # the 30-week strategy: no sector test, volume kept, breadth as a manual filter
+            vol = t[t.vr >= ss.TF[tf]["vol_default"]]
+            print("  every signal                      ", stat(t), "\n  volume >=", ss.TF[tf]["vol_default"], "x (the rule)       ", stat(vol))
+            for th in (50, 60, 70):
+                print(f"  breadth >= {th}%  every signal      ", stat(t[t.br >= th]), f"\n  breadth >= {th}%  + volume          ", stat(vol[vol.br >= th]))
+            for y, g in t.groupby("year"):
+                print(f"        {y}: every signal {stat(g)}")
+            print("        2021-23:", stat(t[t.year <= 2023]), "\n        2024-26:", stat(t[t.year >= 2024]), "\n        2024-26, breadth >= 70%:", stat(t[(t.year >= 2024) & (t.br >= 70)]))
+            print("        how the trades ended:", t.out.value_counts().to_dict())
+            continue
         print("  every signal                      ", stat(t))
         print("  sector supports                   ", stat(t[t.sector]))
         print("  sector does not support           ", stat(t[~t.sector]))

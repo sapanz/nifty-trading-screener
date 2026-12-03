@@ -11,14 +11,20 @@ Long rules (the numbers come from the backtest in scripts/backtest_sma_support.p
   weekly  the same on weekly candles with the 30-week average: higher than 4 weeks ago and up 1% or more over 8 weeks, an up-trend (close above it and the
           average above where it was 20 weeks ago), a green weekly candle closing at or above it with its low within 3% above it (no more than 5% below).
   sector  the stock's sector (an equal-weight index of its stocks in the universe, three stocks at least) is above its own average of the same length
-          (21 days / 30 weeks) and that average is rising (5 days / 4 weeks).
+          (21 days / 30 weeks) and that average is rising (5 days / 4 weeks). It is recorded and the page can filter on it, but the WEEKLY LONG strategy does not need it.
   volume  the signal candle's volume against the average of the 20 sessions (20 weeks) before it - the page filters on it.
 
 Short rules are everything flipped: the average clearly FALLING (lower than 3 sessions / 4 weeks ago and down 1% or more over 10 sessions / 8 weeks), a down-trend
 (average below the 50-day average and the close below it / close below the average and the average below where it was 20 weeks ago), a RED candle closing at or
 below the average with its HIGH within 1.5% (3%) below it (and no more than 3% (5%) above it), the sector below its own falling average.
 
-Trade: LONG - buy ABOVE the green candle's high on the next session (next week for the weekly one), a buy-stop order filled at the high or at the open when the
+WEEKLY LONG (the 30-week strategy, since Dec 2026): no sector test; a green weekly candle takes support on the rising 30-week average (rules above, volume ratio recorded);
+buy above its high the next week; the STOP is the lower of the signal candle's low and the previous week's low (0.1% under it); NO target - the trade is held while price
+stays above the average and is sold at the next session's (Monday's) open after the first WEEKLY CLOSE below the 30-week average (or at the stop, a gap through it fills at
+the open). Each setup carries the market breadth of its week - the share of the stocks in the list's universe whose weekly close is above their own 30-week average - and the
+page can filter on it (the backtest: at 70% or more, 2024-26 went from -0.4% to +1.0% a trade); nothing is gated on it here.
+
+Trade (daily, and the weekly short): LONG - buy ABOVE the green candle's high on the next session (next week for the weekly one), a buy-stop order filled at the high or at the open when the
 price gaps over it; stop just below the candle's low (0.1%). SHORT - sell BELOW the red candle's low, stop just above its high. Target = the next weekly
 resistance (support for a short) capped at 4 R when it pays at least 1.5 R, otherwise 3 R, so the reward:risk is never under 1.5. The risk (entry to stop) must
 be 0.5%-8% (daily) / 1%-8% (weekly).
@@ -74,6 +80,36 @@ def _asof(flag: pd.Series | None, date: pd.Timestamp) -> bool:
         return False
     i = flag.index.searchsorted(date, side="right") - 1
     return bool(flag.iloc[i]) if i >= 0 else False
+
+
+# ---------------------------------------------------------------- weekly helpers
+_WK: dict = {}
+
+
+def _weekly(df: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
+    """The stock's weekly bars and their 30-week average (cached: the trailing exit asks for it once per signal)."""
+    key = (id(df), len(df), str(df.index[-1]))
+    if key not in _WK:
+        if len(_WK) > 8:
+            _WK.clear()
+        wk = weekly_bars(df.set_axis(pd.DatetimeIndex(df.index).normalize()))
+        _WK[key] = (wk, pd.Series(wk["close"].to_numpy(float)).rolling(TF["W"]["n"]).mean().to_numpy())
+    return _WK[key]
+
+
+def breadth_weekly(frames: dict[str, pd.DataFrame]) -> pd.Series:
+    """Market breadth by week-ending Friday: the share (0-1) of the stocks in `frames` whose weekly close is above their own 30-week average."""
+    wc = pd.DataFrame({s: weekly_bars(df.set_axis(pd.DatetimeIndex(df.index).normalize()))["close"] for s, df in frames.items()}).sort_index()
+    avg = wc.rolling(TF["W"]["n"]).mean()
+    return ((wc > avg).where(wc.notna() & avg.notna())).mean(axis=1)
+
+
+def breadth_at(breadth: pd.Series | None, date: pd.Timestamp) -> float | None:
+    """The breadth of the week ending `date` (the last known one at or before it) as a percentage, None when unknown."""
+    if breadth is None or not len(breadth):
+        return None
+    v = breadth.asof(pd.Timestamp(date).normalize())
+    return None if pd.isna(v) else float(round(v * 100, 1))
 
 
 # ---------------------------------------------------------------- the signals
@@ -168,11 +204,16 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             if not (rising(s, wsma[w - up_n], wsma[w - sb]) and trend and candle_ok(wO[w], wH[w], wL[w], wC[w], s)):
                 continue
             entry, stop = trigger(wH[w], wL[w])
+            if long:
+                stop = float(min(wL[w], wL[w - 1]) * (1 - STOP_BUFFER))                    # the lower of this candle's low and the previous week's low
             if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:
                 continue
-            pl = _plan(entry, stop, wH, wL, w, side)
-            if pl is None:
-                continue
+            if long:                                                                        # no target: the trade trails the average (see `outcome`)
+                pl = {"target": None, "target_kind": "trail", "risk_pct": (entry - stop) / entry * 100, "reward_pct": None, "rr": None}
+            else:
+                pl = _plan(entry, stop, wH, wL, w, side)
+                if pl is None:
+                    continue
             base = np.nanmean(wV[w - 20:w]) if w >= 20 else np.nan
             out.append({"tf": "W", "side": side, "i": int(np.searchsorted(dates.values, wdates.values[w], side="right")) - 1, "w": w, "date": wdates[w], "sma": float(s),
                         "slope": float((s / wsma[w - sb] - 1) * 100), "entry": entry, "stop": stop, **pl, "vr": float(wV[w] / base) if base and base > 0 else None,
@@ -180,10 +221,44 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
     return out
 
 
+def _outcome_trail(df: pd.DataFrame, sig: dict) -> dict | None:
+    """The weekly long as taken: the buy-stop fills in the week after the signal; stop first (a gap through it fills at the open); otherwise held until a WEEKLY CLOSE below
+    the 30-week average (read at the week's last session) and sold at the next session's open - the Monday. `exit_due` marks a trade whose latest completed week closed under
+    the average: it is sold at the next open. Still held at the end of the data = reason "open"."""
+    dates = pd.DatetimeIndex(df.index).normalize()
+    O, H, L, C = (df[c].to_numpy(float) for c in ("open", "high", "low", "close"))
+    n = len(C)
+    wk, wsma = _weekly(df)
+    wd, wC = wk.index, wk["close"].to_numpy(float)
+    a = sig["i"] + 1
+    b = int(np.searchsorted(dates.values, np.datetime64(sig["date"] + pd.Timedelta(days=7)), side="right"))
+    e = next((k for k in range(a, min(n, b)) if H[k] > sig["entry"]), None)
+    if e is None:
+        return None
+    entry, stop = max(O[e], sig["entry"]), sig["stop"]
+    wk_of = np.searchsorted(wd.values, dates.values, side="left")
+    for k in range(e, n):
+        if k > e and O[k] <= stop:
+            return {"entry_i": e, "entry": float(entry), "exit_i": k, "exit": float(O[k]), "reason": "stop"}
+        if L[k] <= stop:
+            return {"entry_i": e, "entry": float(entry), "exit_i": k, "exit": float(stop), "reason": "stop"}
+        w = int(wk_of[k])
+        if w >= len(wC) or np.isnan(wsma[w]):
+            continue
+        week_over = (k + 1 < n and wk_of[k + 1] != w) or (k + 1 >= n and dates[k] >= wd[w].normalize())
+        if week_over and wC[w] < wsma[w]:
+            if k + 1 < n:
+                return {"entry_i": e, "entry": float(entry), "exit_i": k + 1, "exit": float(O[k + 1]), "reason": "trail"}
+            return {"entry_i": e, "entry": float(entry), "exit_i": k, "exit": float(C[k]), "reason": "open", "exit_due": True}
+    return {"entry_i": e, "entry": float(entry), "exit_i": n - 1, "exit": float(C[-1]), "reason": "open"}
+
+
 def outcome(df: pd.DataFrame, sig: dict) -> dict | None:
     """The trade as taken: daily - a stop order beyond the signal candle's extreme (above the high for a long, below the low for a short) on the NEXT session only;
     weekly - the first session of the next week that trades through it. Fill at the trigger (or the open when it gaps through). Stop first (a gap through the stop
     fills at the open), target as a limit, a time exit at the close after `max_hold` sessions. None when the order never fills."""
+    if sig["tf"] == "W" and sig.get("target_kind") == "trail":
+        return _outcome_trail(df, sig)
     dates = pd.DatetimeIndex(df.index).normalize()
     O, H, L, C = (df[c].to_numpy(float) for c in ("open", "high", "low", "close"))
     n, cfg, long = len(C), TF[sig["tf"]], sig.get("side", "long") == "long"
@@ -271,14 +346,15 @@ def live(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, asof: pd.Time
                 continue
             status, entry = "waiting", sig["entry"]
         else:
-            if tr["reason"] in ("stop", "target") or tr["exit_i"] < n - 1:
-                continue                                                           # already stopped or at the target
+            if tr["reason"] in ("stop", "target", "trail") or tr["exit_i"] < n - 1 or tr.get("exit_due"):
+                continue                                                           # already stopped, at the target, or the weekly close under the average has called the exit
             status, entry = "triggered", tr["entry"]
             risk = sg * (entry - sig["stop"]) / entry * 100
-            if not 0 < risk <= TF[tf]["max_risk"] * 1.5 or sg * (sig["target"] / entry - 1) <= 0:
+            if not 0 < risk <= TF[tf]["max_risk"] * 1.5 or (sig["target"] is not None and sg * (sig["target"] / entry - 1) <= 0):
                 continue
+        trail = sig.get("target_kind") == "trail"
         out.append({**sig, "status": status, "entry": float(entry), "price": float(df["close"].iloc[-1]), "risk_pct": sg * (entry - sig["stop"]) / entry * 100,
-                    "reward_pct": sg * (sig["target"] / entry - 1) * 100, "rr": abs(sig["target"] - entry) / abs(entry - sig["stop"]), "age": age})
+                    "reward_pct": None if trail else sg * (sig["target"] / entry - 1) * 100, "rr": None if trail else abs(sig["target"] - entry) / abs(entry - sig["stop"]), "age": age})
     return out
 
 
@@ -288,6 +364,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
     flags = sector_flags(frames, sectors)
     tables = tables if tables is not None else collect_trend_tables(frames, sectors)
     asof = max(pd.DatetimeIndex(df.index).normalize()[-1] for df in frames.values())
+    breadth = breadth_weekly(frames)
     rows = []
     for symbol, df in frames.items():
         sec = sectors.get(symbol)
@@ -305,29 +382,33 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                     rows.append({
                         "symbol": symbol, "fo": symbol in fo, "sector": sec, "tf": tf, "side": side, "status": r["status"], "age": r["age"], "signal_date": r["date"].strftime("%Y-%m-%d"),
                         "price": round(r["price"], 2), "sma": round(r["sma"], 2), "slope": round(r["slope"], 1), "entry": round(r["entry"], 2), "stop": round(r["stop"], 2),
-                        "target": round(r["target"], 2), "target_kind": r["target_kind"], "risk_pct": round(r["risk_pct"], 2), "reward_pct": round(r["reward_pct"], 2), "rr": round(r["rr"], 2),
+                        "target": None if r["target"] is None else round(r["target"], 2), "target_kind": r["target_kind"], "trail": r["target_kind"] == "trail", "risk_pct": round(r["risk_pct"], 2),
+                        "reward_pct": None if r["reward_pct"] is None else round(r["reward_pct"], 2), "rr": None if r["rr"] is None else round(r["rr"], 2),
+                        "breadth": breadth_at(breadth, r["date"]) if tf == "W" else None,
                         "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags, "trend": trend_rank(r, tables) if tf == "D" and side == "long" and tables else None, "w30up": r.get("w30up") if tf == "D" else None,
                         "reason": reason(r, cfg),
                         "candles": {"d": [d.strftime("%Y-%m-%d") for d in pd.DatetimeIndex(bars.index).normalize()], "c": [[round(float(x), 2) for x in row] for row in bars[["open", "high", "low", "close"]].to_numpy()],
                                     "sma": [None if np.isnan(v) else round(float(v), 2) for v in avg]}})
     rows.sort(key=lambda r: (r["tf"], r["side"], -(r["vr"] or 0)))
     return {"asof": asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "rows": rows, "universe": len(frames), "sectors": len(flags), "clear_percentile": CLEAR_PERCENTILE,
+            "breadth_now": breadth_at(breadth, breadth.index[-1]) if len(breadth) else None,
             "defaults": {"D": TF["D"]["vol_default"], "W": TF["W"]["vol_default"]}}
 
 
 EPOCH = pd.Timestamp("2000-01-01")
 HIST_MIN_VOLUME = 1.0                       # the backtest list keeps the trades whose volume was at least this multiple of the 20-day (20-week) average
-HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "tr", "sl", "wu"]
-HIST_OUT = ["stop", "target", "time"]
+HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "tr", "sl", "wu", "br"]
+HIST_OUT = ["stop", "target", "time", "trail"]
 
 
 def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], tables: dict | None = None) -> dict:
     """The backtest list for the page: every closed trade of the rules (both sides and timeframes, shorts for F&O stocks only) whose volume was at least
     HIST_MIN_VOLUME x its average, as compact rows - the symbol's index in `symbols`, tf (0 daily / 1 weekly), side (0 long / 1 short), the signal / entry /
     exit dates as days since 2000-01-01, the entry, stop, target and exit prices, the exit reason (0 stop / 1 target / 2 time), the net % (costs in), the R, the volume
-    ratio, the sector flag, `tr` (the trend rank 0-100 of a daily long trade, -1 for the others) `sl` (how far the average moved over its slope window, in %, negative for a bearish signal) and `wu` (1 when the weekly 30 SMA was rising at a daily signal, 0 when not, -1 for the weekly timeframe / unknown). The sector, volume and trend filters of the page then work on it."""
+    ratio, the sector flag, `tr` (the trend rank 0-100 of a daily long trade, -1 for the others) `sl` (how far the average moved over its slope window, in %, negative for a bearish signal) and `wu` (1 when the weekly 30 SMA was rising at a daily signal, 0 when not, -1 for the weekly timeframe / unknown) and `br` (the market breadth of the signal's week, in %, -1 for a daily trade). The weekly long has no target (target 0, exit code 3 = sold after a weekly close under the average). The sector, volume, trend and breadth filters of the page then work on it."""
     flags = sector_flags(frames, sectors)
     tables = tables if tables is not None else collect_trend_tables(frames, sectors)
+    breadth = breadth_weekly(frames)
     symbols, rows = [], []
     day = lambda d: int((pd.Timestamp(d).normalize() - EPOCH).days)             # noqa: E731
     for symbol, df in frames.items():
@@ -346,9 +427,9 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                         continue
                     pct, r = pct_and_r(tr, sig)
                     mine.append([0, 0 if tf == "D" else 1, 0 if side == "long" else 1, day(sig["date"]), day(dates[tr["entry_i"]]), round(tr["entry"], 2), round(sig["stop"], 2),
-                                 round(sig["target"], 2), day(dates[tr["exit_i"]]), round(tr["exit"], 2), HIST_OUT.index(tr["reason"]), round(pct, 2), round(r, 2),
+                                 0 if sig["target"] is None else round(sig["target"], 2), day(dates[tr["exit_i"]]), round(tr["exit"], 2), HIST_OUT.index(tr["reason"]), round(pct, 2), round(r, 2),
                                  round(sig["vr"], 2), int(bool(sig["sector_ok"])), trend_rank(sig, tables) if tf == "D" and side == "long" and tables else -1, round(sig["slope"], 2),
-                                 -1 if sig.get("w30up") is None else sig["w30up"]])
+                                 -1 if sig.get("w30up") is None else sig["w30up"], -1 if tf == "D" or breadth_at(breadth, sig["date"]) is None else int(round(breadth_at(breadth, sig["date"])))])
         if mine:
             symbols.append(symbol)
             rows += [[len(symbols) - 1] + m[1:] for m in mine]
@@ -361,6 +442,9 @@ def reason(r: dict, cfg: dict) -> str:
     long = r["side"] == "long"
     vol = "" if r["vr"] is None else f"; volume {r['vr']:.1f}x its {'20-day' if r['tf'] == 'D' else '20-week'} average"
     tf = "daily" if r["tf"] == "D" else "weekly"
+    if long and r["tf"] == "W":
+        return (f"green weekly candle on the {cfg['name']} ({r['sma']:,.1f}, up {r['slope']:.1f}% over {cfg['slope_bars']} {unit}); buy above its high {r['entry']:,.1f}, "
+                f"stop {r['stop']:,.1f} under the lower of its low and the previous week's low; no target - sell at the next Monday's open after the first weekly close under the average{vol}")
     if long:
         return (f"green {tf} candle on the {cfg['name']} ({r['sma']:,.1f}, up {r['slope']:.1f}% over {cfg['slope_bars']} {unit}); "
                 f"buy above its high {r['entry']:,.1f}, stop {r['stop']:,.1f} below its low{vol}")

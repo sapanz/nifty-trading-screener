@@ -268,7 +268,7 @@ def test_daily_long_signals_carry_the_trend_measures_and_the_files_carry_the_ran
     assert sig["gap50"] > 0 and sig["ret60"] > 0 and sig["slope"] >= 1.0
     hist = ss.history(frames, {"A": "Up", "B": "Up"}, {"A"})
     col = {k: i for i, k in enumerate(hist["cols"])}
-    assert hist["cols"][-3:] == ["tr", "sl", "wu"] and all((r[col["tr"]] >= 0) == (r[col["tf"]] == 0 and r[col["side"]] == 0) for r in hist["rows"])
+    assert hist["cols"][-4:] == ["tr", "sl", "wu", "br"] and all((r[col["tr"]] >= 0) == (r[col["tf"]] == 0 and r[col["side"]] == 0) for r in hist["rows"])
     c2 = _uptrend_with_a_pullback(330)
     o2, h2, l2 = list(np.r_[c2[0], c2[:-1]]), [x * 1.003 for x in c2], [x * 0.997 for x in c2]
     sma2 = pd.Series(c2).rolling(21).mean().to_numpy()
@@ -322,3 +322,127 @@ def test_page_filters_the_live_list_and_the_backtest_on_the_weekly_average_and_t
     label = page[page.index('id="smaW30Lbl"'):page.index('id="smaFo"')]
     shown = " ".join(re.findall(r">([^<]+)<", label)) + " " + re.search(r'aria-label="([^"]*)"', label).group(1)
     assert "21" not in shown and "30" not in shown                                                  # no averaging period is shown on the page
+
+
+# ---------------------------------------------------------------- the weekly long (the 30-week strategy)
+def _weekly_world(climb=115, after=9, crash=True, flat_after=3):
+    """A daily series built from weekly bars: a 1% a week climb, a pullback (-2.5% a week) until the close is within 2% of the 30-week average, a GREEN weekly candle on the average
+    (the signal week; the week before has the lower low), `after` weeks of climbing, then - with `crash` - a week that closes just under the average, and flat weeks after it."""
+    bars = []                                                                    # (open, high, low, close) per week
+
+    def add(o, c, h=None, l=None):
+        bars.append((o, h if h is not None else max(o, c) * 1.003, l if l is not None else min(o, c) * 0.997, c))
+    p = 100.0
+    for _ in range(climb):
+        add(p, p * 1.01); p *= 1.01
+    while True:                                                                  # the pullback
+        closes = [b[3] for b in bars]
+        if p <= 1.02 * np.mean(closes[-29:]):
+            break
+        add(p, p * 0.975, l=p * 0.97 * 0.97); p *= 0.975
+    prev_low_week = len(bars) - 1
+    closes = [b[3] for b in bars]
+    sma0 = np.mean(closes[-29:])
+    c = 1.03 * sma0
+    new_sma = (np.sum(closes[-29:]) + c) / 30
+    add(p, c, h=c * 1.004, l=new_sma * 1.01); p = c                              # the signal week: a green candle on the average, its low just above it
+    sig_week = len(bars) - 1
+    for _ in range(after):
+        add(p, p * 1.01); p *= 1.01
+    if crash:
+        closes = [b[3] for b in bars]
+        sma_now = (np.sum(closes[-29:]) + 0.0) / 29
+        cc = 0.985 * sma_now
+        add(p, cc, h=p * 1.001, l=cc * 0.998); p = cc
+    for _ in range(flat_after):
+        add(p, p, h=p * 1.001, l=p * 0.999)
+    O, H, L, C, idx = [], [], [], [], []
+    days = pd.bdate_range("2021-01-04", periods=5 * len(bars))
+    for k, (o, h, l, c_) in enumerate(bars):
+        for d in range(5):
+            op = o if d == 0 else C[-1]
+            cl = o + (c_ - o) * (d + 1) / 5
+            hi = h if d == 1 else max(op, cl) * 1.0005
+            lo = l if d == 2 else min(op, cl) * 0.9995
+            O.append(op); H.append(max(hi, op, cl)); L.append(min(lo, op, cl)); C.append(cl)
+    return pd.DataFrame({"open": O, "high": H, "low": L, "close": C, "volume": 1e6}, index=days), sig_week, prev_low_week, len(bars)
+
+
+def test_the_weekly_long_stop_is_the_lower_of_the_two_lows_and_there_is_no_target_or_sector_test():
+    df, w, prev, _ = _weekly_world()
+    wk = ss.weekly_bars(df.set_axis(pd.DatetimeIndex(df.index).normalize()))
+    sigs = [s for s in ss.signals(df, "W", None, "long") if s["w"] == w]
+    assert len(sigs) == 1
+    s = sigs[0]
+    low_week, low_prev = float(wk["low"].iloc[w]), float(wk["low"].iloc[w - 1])
+    assert low_prev < low_week and abs(s["stop"] - low_prev * (1 - ss.STOP_BUFFER)) < 1e-9          # the previous week's lower low sets the stop
+    assert abs(s["entry"] - float(wk["high"].iloc[w])) < 1e-9
+    assert s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None and s["reward_pct"] is None
+    assert 1.0 <= s["risk_pct"] <= 8.0 and s["sector_ok"] is False                                   # signalled without any sector flag
+
+
+def test_the_weekly_long_holds_until_a_weekly_close_under_the_average_and_sells_at_the_next_open():
+    df, w, _, nweeks = _weekly_world()
+    s = [x for x in ss.signals(df, "W", None, "long") if x["w"] == w][0]
+    tr = ss.outcome(df, s)
+    assert tr["reason"] == "trail" and tr["entry"] >= s["entry"]
+    dates = pd.DatetimeIndex(df.index)
+    wk_end = dates[tr["exit_i"] - 1]
+    assert wk_end.day_of_week == 4 and dates[tr["exit_i"]].day_of_week == 0                              # sold at the open of the Monday after a Friday close under the average
+    assert abs(tr["exit"] - float(df["open"].iloc[tr["exit_i"]])) < 1e-9
+    wk, wsma = ss._weekly(df)
+    last = [i for i in range(len(wk)) if wk.index[i] <= wk_end][-1]
+    assert wk["close"].iloc[last] < wsma[last]                                                       # that week closed under the 30-week average
+    assert all(wk["close"].iloc[j] >= wsma[j] for j in range(w + 1, last))                           # and no earlier week did since the entry
+    pct, r = ss.pct_and_r(tr, s)
+    assert pct > 0 and r > 0
+
+
+def test_the_weekly_long_stop_comes_first_and_an_uncrashed_trade_is_still_open():
+    df, w, _, _ = _weekly_world()
+    s = [x for x in ss.signals(df, "W", None, "long") if x["w"] == w][0]
+    broken = df.copy()
+    e = ss.outcome(df, s)["entry_i"]
+    broken.iloc[e + 6, broken.columns.get_loc("low")] = s["stop"] * 0.99                              # a few sessions in, a low through the stop
+    t2 = ss.outcome(broken, s)
+    assert t2["reason"] == "stop" and t2["exit_i"] == e + 6 and abs(t2["exit"] - s["stop"]) < 1e-9
+    held, w2, _, _ = _weekly_world(crash=False, flat_after=0)
+    s3 = [x for x in ss.signals(held, "W", None, "long") if x["w"] == w2][0]
+    t3 = ss.outcome(held, s3)
+    assert t3["reason"] == "open" and not t3.get("exit_due")                                         # still above the average: still held
+
+
+def test_market_breadth_is_the_share_of_stocks_above_their_own_30_week_average():
+    up, down = _weekly_world(crash=False, flat_after=0)[0], _weekly_world(crash=False, flat_after=0)[0]
+    down = down.assign(open=down["open"].to_numpy()[::-1], high=down["high"].to_numpy()[::-1], low=down["low"].to_numpy()[::-1], close=down["close"].to_numpy()[::-1])
+    br = ss.breadth_weekly({"A": up, "B": down})
+    assert br.dropna().between(0, 1).all() and ss.breadth_at(br, br.index[-1]) in (0.0, 50.0, 100.0)
+    assert ss.breadth_at(None, pd.Timestamp("2022-01-07")) is None and ss.breadth_at(br, pd.Timestamp("1999-01-01")) is None
+    both_up = ss.breadth_weekly({"A": up, "B": up})
+    assert ss.breadth_at(both_up, both_up.index[-1]) == 100.0
+
+
+def test_the_payloads_carry_the_weekly_long_with_breadth_no_target_and_the_trail_exit_code():
+    from datetime import datetime
+    df, w, _, _ = _weekly_world(crash=False, flat_after=0)
+    frames = {"A": df, "B": df}
+    out = ss.build(frames, {"A": "Up", "B": "Up"}, {"A"}, datetime(2024, 1, 1))
+    json.dumps(out)
+    rows = [r for r in out["rows"] if r["tf"] == "W" and r["side"] == "long"]
+    for r in rows:
+        assert r["trail"] is True and r["target"] is None and r["rr"] is None and r["reward_pct"] is None and r["breadth"] is not None and "sell at the next Monday's open" in r["reason"]
+    assert out["breadth_now"] is not None
+    cdf, cw, _, _ = _weekly_world()
+    hist = ss.history({"A": cdf, "B": cdf}, {}, {"A"})
+    col = {k: i for i, k in enumerate(hist["cols"])}
+    wlong = [r for r in hist["rows"] if r[col["tf"]] == 1 and r[col["side"]] == 0]
+    assert wlong and all(r[col["target"]] == 0 and r[col["out"]] in (0, 3) and 0 <= r[col["br"]] <= 100 for r in wlong) and any(r[col["out"]] == 3 for r in wlong)
+    assert ss.HIST_OUT == ["stop", "target", "time", "trail"]
+    assert all(r[col["br"]] == -1 for r in hist["rows"] if r[col["tf"]] == 0)
+
+
+def test_the_page_has_the_breadth_filter_the_weekly_preset_and_ignores_the_sector_for_the_weekly_long():
+    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 18", "r.sector_ok || smaWeeklyLong()", "r[C.sec] === 1 || smaWeeklyLong()", "r[C.br] >= smaBrMin()",
+                   '"Sold after a weekly close under the average"', "if (r.trail) {"):
+        assert needle in html, needle
