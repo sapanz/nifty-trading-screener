@@ -92,5 +92,5 @@ def test_a_trade_closed_by_the_user_and_a_trade_with_no_data():
 
 
 def test_the_page_has_the_my_trades_section_and_keeps_it_in_this_browser():
-    for needle in ('id="mtForm"', 'id="mtRows"', 'id="mtSum"', "function renderMyTrades()", 'localStorage.getItem("dashTrades")', "renderMyTrades();\n"):
+    for needle in ('id="mtForm"', 'id="mtRows"', 'id="mtSum"', 'id="mtTag"', 'id="mtFilter"', 'positional', 'investing', "function renderMyTrades()", 'localStorage.getItem("dashTrades")', "renderMyTrades();\n"):
         assert needle in HTML, needle
