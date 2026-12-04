@@ -200,3 +200,29 @@ def test_the_verdict_follows_the_limits_set_in_advance():
     assert [c["ok"] for c in v(50, 1.8, 1.9, -6.0)["checks"]] == [True, True, True, True]
     led = {"entries": [{"id": "a", "strat": "L", "sym": "A", "sig": "2026-01-01", "st": "closed", "ext": "2026-01-20", "entry": 100.0, "stop": 80.0, "pct": 10.0}]}
     assert fl.summary(led)["strategies"]["L"]["verdict"]["level"] == "early"
+
+
+def test_leader_trades_already_held_when_the_log_began_are_backfilled_once_and_resolve_like_the_backtest():
+    frames = _universe(seed=2)
+    lead = lt.history(frames, set(frames))
+    tr, dates, _ = lt.trades(frames, set(frames))
+    spanning = [t for t in tr if t["out"] != 2 and t["ext"] - t["sig"] >= 5]
+    assert spanning
+    t = spanning[len(spanning) // 2]
+    start = dates[t["sig"] + 2]                                                       # a "log start" two sessions after this trade's signal: it is still held then
+    led = {"entries": []}
+    n = fl.backfill_leaders(led, lead, frames, "now", start)
+    want = [x for x in tr if dates[x["sig"]] < start <= dates[x["ext"]]]
+    assert n == len(want) and n >= 1 and all(e["backfilled"] and e["st"] == "pending" for e in led["entries"])
+    assert fl.backfill_leaders(led, lead, frames, "later", start) == 0                 # once only
+    fl.update(led, frames)
+    by = {e["id"]: e for e in led["entries"]}
+    e = by[f"L|{t['symbol']}|{dates[t['sig']]}"]
+    assert e["st"] == "closed" and e["ext"] == dates[t["ext"]] and abs(e["pct"] - t["pct"]) < 0.02 and "before the log began" in e["note"]
+    assert all(x["sig"] < start for x in led["entries"])                              # nothing from on or after the start
+
+
+def test_the_build_script_backfills_and_the_page_marks_those_entries():
+    root = Path(__file__).resolve().parent.parent
+    assert "forward_log.backfill_leaders(ledger, lead, frames_all, now_iso)" in (root / "scripts" / "build_dashboard_setups.py").read_text()
+    assert 'e.sym + (e.backfilled ? " †" : "")' in (root / "docs" / "index.html").read_text()

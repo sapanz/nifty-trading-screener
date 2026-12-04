@@ -143,12 +143,16 @@ def history(frames: dict[str, pd.DataFrame], tradable: set[str], fo: set[str] | 
     for t in tr:
         if t["symbol"] not in symbols:
             symbols.append(t["symbol"])
-        # the planned exit session may lie in the future (a held trade): extend the calendar by weekdays
-        sell = pd.Timestamp(dates[t["sig"]])
-        left = momentum.HOLD_SESSIONS
-        while left:
-            sell += pd.Timedelta(days=1)
-            left -= sell.weekday() < 5
+        # the planned exit session: the 20th real session after the signal when it has happened (market holidays are not sessions); for a held trade it lies in the future, so the
+        # sessions still to come are counted by weekdays from the last candle (an unknown holiday ahead can move it by a day)
+        end = t["sig"] + momentum.HOLD_SESSIONS
+        if end <= len(dates) - 1:
+            sell = pd.Timestamp(dates[end])
+        else:
+            sell, left = pd.Timestamp(dates[-1]), end - (len(dates) - 1)
+            while left:
+                sell += pd.Timedelta(days=1)
+                left -= sell.weekday() < 5
         rows.append([symbols.index(t["symbol"]), day(t["sig"]), day(t["ent"]), round(t["entry"], 2), round(t["stop"], 2), day(t["ext"]), round(t["exit"], 2), t["out"], round(t["pct"], 2),
                      t["mv"], t["mom"], round(t["atr"], 1), round(t["last"], 2), int((sell - EPOCH).days)])
     rows.sort(key=lambda r: (r[2], r[9]))

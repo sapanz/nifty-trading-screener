@@ -228,6 +228,7 @@ def main() -> None:
         now_iso = datetime.now(IST).isoformat()
         new = (forward_log.leader_signals(lead, frames) if lead else []) + (forward_log.sma_signals(sma, payload["asof"]) if sma else [])
         added = forward_log.add(ledger, new, now_iso)
+        added += forward_log.backfill_leaders(ledger, lead, frames_all, now_iso) if lead else 0
         forward_log.update(ledger, frames_all)
         fwd = forward_log.payload(ledger, payload["asof"], now_iso, series.get("nifty"))
         FWD_DIR.mkdir(exist_ok=True)

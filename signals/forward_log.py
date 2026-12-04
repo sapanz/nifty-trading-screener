@@ -109,6 +109,39 @@ def add(ledger: dict, signals: list[dict], now_iso: str) -> int:
     return n
 
 
+LOG_START = "2026-11-24"          # the day the log (and the page's leader trade list) began
+
+
+def backfill_leaders(ledger: dict, lead: dict, frames: dict[str, pd.DataFrame], now_iso: str, start: str = LOG_START) -> int:
+    """The leader trades that were already being held when the log began: signalled before `start` but not yet exited on it. The page's "You hold" list showed them from the first day
+    (it is the strategy's own trade list), so their result belongs in the record - leaving them out would drop the first closed trade, a loss, from the forward test. The rule is
+    mechanical (every such trade, no choosing) and they are marked `backfilled` (added after the fact, the signal itself rebuilt from the same candles and rules). Returns how many were added."""
+    cols, syms = lead.get("cols") or [], lead.get("symbols") or []
+    if not cols or not syms:
+        return 0
+    c = {k: i for i, k in enumerate(cols)}
+    first = int((pd.Timestamp(start) - pd.Timestamp("2000-01-01")).days)
+    have = {e["id"] for e in ledger["entries"]}
+    n = 0
+    for row in lead.get("rows", []):
+        if not row[c["sig"]] < first <= row[c["ext"]]:
+            continue
+        sym, sig = syms[row[c["s"]]], (pd.Timestamp("2000-01-01") + pd.Timedelta(days=int(row[c["sig"]]))).strftime("%Y-%m-%d")
+        eid, df = f"L|{sym}|{sig}", frames.get(sym)
+        if eid in have or df is None:
+            continue
+        dates = [d.strftime("%Y-%m-%d") for d in pd.DatetimeIndex(df.index).normalize()]
+        if sig not in dates or dates.index(sig) <= momentum.ATR_DAYS:
+            continue
+        i = dates.index(sig)
+        ledger["entries"].append({"id": eid, "strat": "L", "sym": sym, "sig": sig, "rank": int(row[c["mv"]]), "close": round(float(df["close"].iloc[i]), 2), "atr": round(_atr_pct(df, i), 2),
+                                  "plan": {"entry": "next open", "gap_cap": momentum.GAP_CAP_PCT, "stop_atr": momentum.STOP_ATR, "hold": momentum.HOLD_SESSIONS}, "logged": now_iso,
+                                  "st": "pending", "backfilled": True, "note": f"signalled before the log began ({start}) and still held on that day; added afterwards by the same rules"})
+        have.add(eid)
+        n += 1
+    return n
+
+
 # ------------------------------------------------------------------ resolving
 def _resolve_leader(e: dict, df: pd.DataFrame, held_until: int) -> tuple[dict, int]:
     """(fields to set, the session index the stock is held through) by the leader trades' rules, from the candles after the signal."""

@@ -1744,7 +1744,7 @@
     rows.forEach(function (e) {
       var plan = e.plan || {}, tr = el("tr"), closed = e.st === "closed", net = closed ? e.pct - extra : e.st === "open" ? e.pct : null;
       var risk = e.entry && e.stop ? (e.entry - e.stop) / e.entry * 100 : null, r = closed && risk > 0 ? net / risk : null;
-      tr.appendChild(el("td", { style: "font-weight:700" }, e.sym)); tr.appendChild(el("td", { "class": "l" }, d.names[e.strat] || e.strat)); tr.appendChild(cell(dd(e.sig))); tr.appendChild(cell(dd(e.ent)));
+      tr.appendChild(el("td", e.backfilled ? { style: "font-weight:700", title: e.note || "Added after the fact" } : { style: "font-weight:700" }, e.sym + (e.backfilled ? " †" : ""))); tr.appendChild(el("td", { "class": "l" }, d.names[e.strat] || e.strat)); tr.appendChild(cell(dd(e.sig))); tr.appendChild(cell(dd(e.ent)));
       tr.appendChild(cell(e.entry ? paPx(e.entry) : e.strat === "S" ? "above " + paPx(plan.entry) : "next open")); tr.appendChild(cell(e.stop ? paPx(e.stop) : e.strat === "S" ? paPx(plan.stop) : "—"));
       tr.appendChild(cell(dd(e.ext))); tr.appendChild(cell(closed ? paPx(e.exit) + " (" + e.why + ")" : e.st === "open" ? paPx(e.last) + " (last)" : "—"));
       tr.appendChild(el("td", { "class": net === null ? "mute" : cls(net) }, net === null ? "—" : (net > 0 ? "+" : "") + net.toFixed(2) + "%")); tr.appendChild(cell(r === null ? "—" : (r > 0 ? "+" : "") + r.toFixed(2)));
