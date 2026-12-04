@@ -70,6 +70,8 @@
   .controls label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
   select, input[type="search"] { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; max-width: 100%; }
   input[type="search"] { width: 130px; }
+  #paFavBox { font-size: 13px; color: var(--muted); } #paFavBox summary { cursor: pointer; font-weight: 600; color: var(--ink); } .favList { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0 2px; max-width: 760px; }
+  .paNav2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--muted); font-size: 13px; }
   #mtForm input { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; max-width: 100%; } #mtForm button { font: inherit; } #mtRows td .tdBtn { margin-left: 4px; }
   .tablewrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
@@ -401,6 +403,8 @@
       <label><input type="checkbox" id="paFo"> F&amp;O stocks only</label>
       <label><input type="checkbox" id="paGroup"> One row per stock</label>
       <label>Setup <select id="paKind" aria-label="Kind of setup"><option value="all">All</option><option value="zone">Weekly support / resistance zone</option><option value="range">Weekly range breakout</option><option value="triangle">Triangle breakout</option><option value="cup">Cup and handle</option><option value="multiyear">Multi-year breakout</option><option value="mretest">Multi-year high retest</option><option value="tlrc">Trendline breakout + pause</option><option value="cip">CIP - change in polarity</option><option value="retest">Break and retest (range / zone / trendline)</option><option value="double">W / M pattern (double bottom / top)</option><option value="hs">Head and shoulders (and inverse)</option><option value="triple">Triple bottom / top</option><option value="flag">Bull / bear flag</option><option value="trendline">Trendline breakdown (short)</option></select></label>
+      <details id="paFavBox"><summary id="paFavSum">&#9733; Favorites</summary><div id="paFavList" class="favList"></div></details>
+      <label title="List only the setup types you starred"><input type="checkbox" id="paFavOnly"> Favorites only</label>
       <label>Trendline setups <select id="paQual" aria-label="All trendline setups, or only the ones that pass the quality tag"><option value="all">All</option><option value="q">Quality only</option></select></label>
       <label class="histOnly" hidden>Trendline exit <select id="paExit" aria-label="How the trendline setups are exited in this list"><option value="target">Target (3 x the risk)</option><option value="trail">Trail under the 20-session low</option></select></label>
       <label>Direction <select id="paSide" aria-label="Long or short setups"><option value="all">Long and short</option><option value="long">Long only</option><option value="short">Short only (F&amp;O)</option></select></label>
@@ -533,11 +537,11 @@
     live: [["volume", "Volume"], ["r", "R-factor"], ["oi_chg", "OI change %"], ["turnover_cr", "Turnover"], ["vol_vs_avg", "Vol vs 20d"], ["change_pct", "Change %"], ["pdh_dist", "Above prev-day high %"], ["pdl_depth", "Below prev-day low %"], ["ob_sl", "Order block: smallest stop %"], ["ob_dist", "Order block: closest to the zone"]],
     swing: [["r", "R-factor"], ["oi_chg", "OI change % (5 day)"], ["chg_5d", "5-day change %"], ["vol_vs_avg", "Vol vs 20d"], ["volume", "Volume"], ["change_pct", "1-day change %"], ["oi_1d", "OI change % (1 day)"], ["ob_sl", "Order block: smallest stop %"], ["ob_dist", "Order block: closest to the zone"]]
   };
-  var state = { oiGroup: 1, sel: null, oiLive: null, mode: "live", index: null, day: null, dayDate: "", slot: 16, dayCache: {}, data: null, sector: "", fo: false, topN: 25, dir: "all", q: "", sortKey: "volume", sortDir: -1, lvl: "all", ob: "all", blocks: null, rblocks: null, hasOb: false, candles: null, swingCandles: null, swingLatest: null, swingDates: [], swingAsof: "", tab: "oi", sMinR: 0, sMaxStop: "auto", near: "auto", sSort: "conf", cfOnly: false, sFlow: false, sMinSc: 0, sState: "any", sStateBear: "any", sTlGap: "any", sTlPx: "any", sWd: false, sSw: false, sVol: false, sAge: "any", ltView: "now", todaySkip: {}, tdShowSkipped: false, paGroup: true, ltCap: 500000, ltRisk: "0.5", ltYear: "all", ltResult: "all", ltSort: "new", ltShow: "100", lt: null, ltC: {}, smaTrend: "any", smaW30: "any", smaView: "live", smaYear: "all", smaResult: "all", smaShow: "100", smaHSort: "new", smaHist: null, smaHC: {}, smaSide: "long", smaTf: "D", smaSec: "on", smaVol: "auto", smaFo: false, smaBr: "any", smaSort: "vr", sma: null, mnSide: "auto", mnPool: 30, mnSort: "zone", mnZone: "any", mnTl: "any", mnVt: "any", mVt: "any", setups: null, setupsCandles: null, paSel: null, paFo: false, paKind: "all", paSide: "all", paCf: false, paStatus: "all", paMinRR: "1.5", paMaxRisk: "any", paSort: "rr", paEdge: false, paQual: "all", paExit: "target", paQ: "", paTf: "D", paSide: "all", paView: "live", paYear: "", paResult: "all", paHSort: "new", paShow: "50", hist: { index: null, years: {}, candles: {} }, paHist: null, mt: mtLoad(), mtEdit: null, mtFail: {}, mtBusy: {}, mtFilter: "all" };
+  var state = { oiGroup: 1, sel: null, oiLive: null, mode: "live", index: null, day: null, dayDate: "", slot: 16, dayCache: {}, data: null, sector: "", fo: false, topN: 25, dir: "all", q: "", sortKey: "volume", sortDir: -1, lvl: "all", ob: "all", blocks: null, rblocks: null, hasOb: false, candles: null, swingCandles: null, swingLatest: null, swingDates: [], swingAsof: "", tab: "oi", sMinR: 0, sMaxStop: "auto", near: "auto", sSort: "conf", cfOnly: false, sFlow: false, sMinSc: 0, sState: "any", sStateBear: "any", sTlGap: "any", sTlPx: "any", sWd: false, sSw: false, sVol: false, sAge: "any", ltView: "now", todaySkip: {}, tdShowSkipped: false, paGroup: true, ltCap: 500000, ltRisk: "0.5", ltYear: "all", ltResult: "all", ltSort: "new", ltShow: "100", lt: null, ltC: {}, smaTrend: "any", smaW30: "any", smaView: "live", smaYear: "all", smaResult: "all", smaShow: "100", smaHSort: "new", smaHist: null, smaHC: {}, smaSide: "long", smaTf: "D", smaSec: "on", smaVol: "auto", smaFo: false, smaBr: "any", smaSort: "vr", sma: null, mnSide: "auto", mnPool: 30, mnSort: "zone", mnZone: "any", mnTl: "any", mnVt: "any", mVt: "any", setups: null, setupsCandles: null, paSel: null, paFo: false, paKind: "all", paSide: "all", paCf: false, paStatus: "all", paMinRR: "1.5", paMaxRisk: "any", paSort: "rr", paEdge: false, paQual: "all", paExit: "target", paQ: "", paTf: "D", paSide: "all", paView: "live", paYear: "", paResult: "all", paHSort: "new", paShow: "50", hist: { index: null, years: {}, candles: {} }, paHist: null, mt: mtLoad(), mtEdit: null, mtFail: {}, mtBusy: {}, mtFilter: "all", paFavs: {}, paFavOnly: false };
 
   function $(id) { return document.getElementById(id); }
-  function load() { try { var s = JSON.parse(localStorage.getItem("dash") || "{}"); ["sector", "fo", "topN", "dir", "sortKey", "sortDir", "lvl", "ob", "sMinR", "sMaxStop", "near", "sSort", "cfOnly", "sFlow", "sMinSc", "sState", "sStateBear", "sTlGap", "sTlPx", "sWd", "sSw", "sVol", "sAge", "smaTrend", "smaW30", "ltView", "paGroup", "todaySkip", "ltCap", "ltRisk", "ltYear", "ltResult", "ltSort", "ltShow", "smaView", "smaYear", "smaResult", "smaShow", "smaHSort", "smaSide", "smaTf", "smaSec", "smaVol", "smaFo", "smaBr", "smaSort", "mnSide", "mnPool", "mnSort", "mnZone", "mnTl", "mnVt", "mVt", "paFo", "paKind", "paSide", "paCf", "paStatus", "paMinRR", "paMaxRisk", "paSort", "paEdge", "paTf", "paSide", "paView", "paYear", "paResult", "paHSort", "paShow", "paQual", "paExit"].forEach(function (k) { if (k in s) state[k] = s[k]; }); } catch (e) {} }
-  function save() { try { localStorage.setItem("dash", JSON.stringify({ lvl: state.lvl, ob: state.ob, sMinR: state.sMinR, sMaxStop: state.sMaxStop, near: state.near, sSort: state.sSort, cfOnly: state.cfOnly, sFlow: state.sFlow, sMinSc: state.sMinSc, sState: state.sState, sStateBear: state.sStateBear, sTlGap: state.sTlGap, sTlPx: state.sTlPx, sWd: state.sWd, sSw: state.sSw, sVol: state.sVol, sAge: state.sAge, smaTrend: state.smaTrend, smaW30: state.smaW30, ltView: state.ltView, paGroup: state.paGroup, todaySkip: state.todaySkip, ltCap: state.ltCap, ltRisk: state.ltRisk, ltYear: state.ltYear, ltResult: state.ltResult, ltSort: state.ltSort, ltShow: state.ltShow, smaView: state.smaView, smaYear: state.smaYear, smaResult: state.smaResult, smaShow: state.smaShow, smaHSort: state.smaHSort, smaSide: state.smaSide, smaTf: state.smaTf, smaSec: state.smaSec, smaVol: state.smaVol, smaFo: state.smaFo, smaBr: state.smaBr, smaSort: state.smaSort, mnSide: state.mnSide, mnPool: state.mnPool, mnSort: state.mnSort, mnZone: state.mnZone, mnTl: state.mnTl, mnVt: state.mnVt, mVt: state.mVt, paFo: state.paFo, paKind: state.paKind, paSide: state.paSide, paCf: state.paCf, paStatus: state.paStatus, paMinRR: state.paMinRR, paMaxRisk: state.paMaxRisk, paSort: state.paSort, paEdge: state.paEdge, paTf: state.paTf, paSide: state.paSide, paView: state.paView, paYear: state.paYear, paResult: state.paResult, paHSort: state.paHSort, paShow: state.paShow, paQual: state.paQual, paExit: state.paExit, sector: state.sector, fo: state.fo, topN: state.topN, dir: state.dir, sortKey: state.sortKey, sortDir: state.sortDir })); } catch (e) {} }
+  function load() { try { var s = JSON.parse(localStorage.getItem("dash") || "{}"); ["sector", "fo", "topN", "dir", "sortKey", "sortDir", "lvl", "ob", "sMinR", "sMaxStop", "near", "sSort", "cfOnly", "sFlow", "sMinSc", "sState", "sStateBear", "sTlGap", "sTlPx", "sWd", "sSw", "sVol", "sAge", "smaTrend", "smaW30", "ltView", "paGroup", "todaySkip", "ltCap", "ltRisk", "ltYear", "ltResult", "ltSort", "ltShow", "smaView", "smaYear", "smaResult", "smaShow", "smaHSort", "smaSide", "smaTf", "smaSec", "smaVol", "smaFo", "smaBr", "smaSort", "mnSide", "mnPool", "mnSort", "mnZone", "mnTl", "mnVt", "mVt", "paFo", "paKind", "paSide", "paCf", "paStatus", "paMinRR", "paMaxRisk", "paSort", "paEdge", "paTf", "paSide", "paView", "paYear", "paResult", "paHSort", "paShow", "paQual", "paExit", "paFavs", "paFavOnly"].forEach(function (k) { if (k in s) state[k] = s[k]; }); } catch (e) {} }
+  function save() { try { localStorage.setItem("dash", JSON.stringify({ lvl: state.lvl, ob: state.ob, sMinR: state.sMinR, sMaxStop: state.sMaxStop, near: state.near, sSort: state.sSort, cfOnly: state.cfOnly, sFlow: state.sFlow, sMinSc: state.sMinSc, sState: state.sState, sStateBear: state.sStateBear, sTlGap: state.sTlGap, sTlPx: state.sTlPx, sWd: state.sWd, sSw: state.sSw, sVol: state.sVol, sAge: state.sAge, smaTrend: state.smaTrend, smaW30: state.smaW30, ltView: state.ltView, paGroup: state.paGroup, todaySkip: state.todaySkip, ltCap: state.ltCap, ltRisk: state.ltRisk, ltYear: state.ltYear, ltResult: state.ltResult, ltSort: state.ltSort, ltShow: state.ltShow, smaView: state.smaView, smaYear: state.smaYear, smaResult: state.smaResult, smaShow: state.smaShow, smaHSort: state.smaHSort, smaSide: state.smaSide, smaTf: state.smaTf, smaSec: state.smaSec, smaVol: state.smaVol, smaFo: state.smaFo, smaBr: state.smaBr, smaSort: state.smaSort, mnSide: state.mnSide, mnPool: state.mnPool, mnSort: state.mnSort, mnZone: state.mnZone, mnTl: state.mnTl, mnVt: state.mnVt, mVt: state.mVt, paFo: state.paFo, paKind: state.paKind, paSide: state.paSide, paCf: state.paCf, paStatus: state.paStatus, paMinRR: state.paMinRR, paMaxRisk: state.paMaxRisk, paSort: state.paSort, paEdge: state.paEdge, paTf: state.paTf, paSide: state.paSide, paView: state.paView, paYear: state.paYear, paResult: state.paResult, paHSort: state.paHSort, paShow: state.paShow, paQual: state.paQual, paExit: state.paExit, paFavs: state.paFavs, paFavOnly: state.paFavOnly, sector: state.sector, fo: state.fo, topN: state.topN, dir: state.dir, sortKey: state.sortKey, sortDir: state.sortDir })); } catch (e) {} }
 
   function ownerRepo() {
     return [location.hostname.split(".")[0], location.pathname.split("/").filter(Boolean)[0] || ""];
@@ -2395,11 +2399,24 @@
   }
   function paPx(v) { return v.toLocaleString("en-IN", { maximumFractionDigits: v >= 1000 ? 1 : 2 }); }
   function paStatusText(s) { return s.status === "pending" ? "Waiting - close " + (s.side === "short" ? "below " : "above ") + paPx(s.geo.level) : s.age === 0 ? "Triggered today" : "Triggered " + s.age + (s.age === 1 ? " session ago" : " sessions ago"); }
+  /* Favorite setup types: starred in the box next to the Setup filter; "Favorites only" keeps just those types in the list, in the backtest and when stepping through charts */
+  function renderFavs() {
+    var box = $("paFavList"), n = 0; box.textContent = "";
+    Array.prototype.forEach.call($("paKind").options, function (o) {
+      if (o.value === "all") return;
+      var on = !!state.paFavs[o.value]; n += on;
+      var lab = el("label"), cb = el("input", { type: "checkbox" }); cb.checked = on;
+      cb.addEventListener("change", function () { if (cb.checked) state.paFavs[o.value] = true; else delete state.paFavs[o.value]; save(); if (state.paView === "hist") renderHist(); else renderSetups(); });
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + o.textContent)); box.appendChild(lab);
+    });
+    $("paFavSum").textContent = "\u2605 Favorites" + (n ? " (" + n + ")" : "");
+    $("paFavOnly").checked = state.paFavOnly;
+  }
   function paList() {
     var d = state.setups; if (!d) return [];
     var minRR = parseFloat(state.paMinRR), maxRisk = state.paMaxRisk === "any" ? Infinity : parseFloat(state.paMaxRisk), q = state.paQ.trim().toUpperCase();
     var rows = d.setups.filter(function (s) {
-      return PA_KINDS.indexOf(s.kind) >= 0 && (state.paSide === "all" || (s.side || "long") === state.paSide) && (!state.paCf || s.cf) && (!state.paFo || s.fo) && (state.paKind === "all" || s.kind === state.paKind) && (state.paQual === "all" || s.kind !== "tlrc" || (s.quality && s.quality.ok)) && (state.paStatus === "all" || s.status === state.paStatus) && s.rr >= minRR && s.risk_pct <= maxRisk
+      return PA_KINDS.indexOf(s.kind) >= 0 && (state.paSide === "all" || (s.side || "long") === state.paSide) && (!state.paCf || s.cf) && (!state.paFo || s.fo) && (state.paKind === "all" || s.kind === state.paKind) && (!state.paFavOnly || state.paFavs[s.kind]) && (state.paQual === "all" || s.kind !== "tlrc" || (s.quality && s.quality.ok)) && (state.paStatus === "all" || s.status === state.paStatus) && s.rr >= minRR && s.risk_pct <= maxRisk
         && (!q || s.symbol.indexOf(q) >= 0);
     });
     var vv = function (s) { return s.vol === null || s.vol === undefined ? -1 : s.vol; };
@@ -2416,13 +2433,13 @@
     var d = state.setups; if (!d || state.mode !== "setups") return;
     if (["rr", "risk", "vol"].indexOf(state.paSort) < 0) state.paSort = "rr";                  // a saved order by probability (no longer offered) falls back to reward : risk
     if (state.paView === "hist") { $("pill").className = "pill"; $("pill").textContent = "Price action · backtest"; return; }
-    $("paFo").checked = state.paFo; $("paGroup").checked = state.paGroup; $("paKind").value = state.paKind; $("paQual").value = state.paQual; $("paSide").value = state.paSide; $("paCf").checked = state.paCf; $("paStatus").value = state.paStatus; $("paMinRR").value = state.paMinRR; $("paMaxRisk").value = state.paMaxRisk; $("paSort").value = state.paSort;
+    renderFavs(); $("paFo").checked = state.paFo; $("paGroup").checked = state.paGroup; $("paKind").value = state.paKind; $("paQual").value = state.paQual; $("paSide").value = state.paSide; $("paCf").checked = state.paCf; $("paStatus").value = state.paStatus; $("paMinRR").value = state.paMinRR; $("paMaxRisk").value = state.paMaxRisk; $("paSort").value = state.paSort;
     $("pill").className = "pill"; $("pill").textContent = "Price action · " + shortDate(d.asof) + " close";
     $("updated").textContent = d.updated_at ? "built " + new Date(d.updated_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
     var rows = paList(), m = d.model || {}, all = m.all;
     $("paCount").textContent = rows.length + (state.paGroup ? " stocks" : "") + " of " + d.setups.length + " setups · " + d.universe + " stocks scanned (" + d.fo_count + " F&O)" + (d.mcap_min_cr ? " · market cap above ₹" + d.mcap_min_cr.toLocaleString("en-IN") + " cr" : "");
     var body = $("paRows"); body.textContent = "";
-    $("paEmpty").hidden = rows.length > 0; if (!rows.length) $("paEmpty").textContent = d.setups.length ? "No setup matches these filters - loosen them." : "No setup today: no stock is at a weekly support zone or breaking out of a weekly pattern with reward : risk of " + d.min_rr + " or more.";
+    $("paEmpty").hidden = rows.length > 0; if (!rows.length) $("paEmpty").textContent = state.paFavOnly && !Object.keys(state.paFavs).length ? "No favorites yet - open \u2605 Favorites and tick the setup types you want." : d.setups.length ? "No setup matches these filters - loosen them." : "No setup today: no stock is at a weekly support zone or breaking out of a weekly pattern with reward : risk of " + d.min_rr + " or more.";
     rows.forEach(function (s, i) {
       var tr = el("tr", { tabindex: "0", role: "button", title: "Open the chart" });
       var td = function (text, c) { return el("td", c ? { "class": c } : null, text); };
@@ -2484,7 +2501,7 @@
       c.R = r.R_trail; c.out = r.out_trail; c.bars = r.bars_trail; c.exit = r.exit_trail; c.exit_date = r.exit_date_trail; c.exitMode = "trail"; return c;
     });
     rows = rows.filter(function (r) {
-      return PA_KINDS.indexOf(r.kind) >= 0 && (state.paSide === "all" || (r.side || "long") === state.paSide) && (!state.paCf || r.cf) && (!state.paFo || r.fo) && (state.paKind === "all" || r.kind === state.paKind) && (state.paQual === "all" || r.kind !== "tlrc" || r.quality) && r.rr >= minRR && r.risk_pct <= maxRisk
+      return PA_KINDS.indexOf(r.kind) >= 0 && (state.paSide === "all" || (r.side || "long") === state.paSide) && (!state.paCf || r.cf) && (!state.paFo || r.fo) && (state.paKind === "all" || r.kind === state.paKind) && (!state.paFavOnly || state.paFavs[r.kind]) && (state.paQual === "all" || r.kind !== "tlrc" || r.quality) && r.rr >= minRR && r.risk_pct <= maxRisk
         && (!q || r.symbol.indexOf(q) >= 0) && (res === "all" || (res === "win" ? r.out !== "open" && r.R > 0 : res === "loss" ? r.out !== "open" && r.R <= 0 : r.out === res));
     });
     var key = { "new": function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }, old: function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; },
@@ -2499,7 +2516,7 @@
   }
   function renderHist() {
     if (state.mode !== "setups" || state.paView !== "hist" || !state.hist.index) return;
-    $("paFo").checked = state.paFo; $("paKind").value = state.paKind; $("paQual").value = state.paQual; $("paExit").value = state.paExit; $("paSide").value = state.paSide; $("paCf").checked = state.paCf; $("paMinRR").value = state.paMinRR; $("paMaxRisk").value = state.paMaxRisk;
+    renderFavs(); $("paFo").checked = state.paFo; $("paKind").value = state.paKind; $("paQual").value = state.paQual; $("paExit").value = state.paExit; $("paSide").value = state.paSide; $("paCf").checked = state.paCf; $("paMinRR").value = state.paMinRR; $("paMaxRisk").value = state.paMaxRisk;
     $("paYear").value = state.paYear; $("paResult").value = state.paResult; $("paHSort").value = state.paHSort; $("paShow").value = state.paShow;
     var rows = histList(), st = histStats(rows), show = parseInt(state.paShow, 10) || rows.length, shown = rows.slice(0, show);
     state.hist.list = rows;
@@ -2584,11 +2601,26 @@
   }
 
   function openSetup(s) { state.sel = null; state.paSel = s; $("oiOverlay").hidden = false; $("oiClose").focus(); renderSetupDetail(); }
+  function paNeighbours() {                                       // where the open setup sits in the list as it is filtered and sorted now
+    var s = state.paSel, list = paList(), i = list.indexOf(s);
+    if (i < 0) i = list.findIndex(function (x) { return x.symbol === s.symbol && x.kind === s.kind && x.side === s.side; });
+    return { list: list, i: i };
+  }
+  function paStep(d, focusId) {
+    if (!state.paSel) return; var nb = paNeighbours(), j = nb.i + d; if (nb.i < 0 || j < 0 || j >= nb.list.length) return;
+    state.paSel = nb.list[j]; renderSetupDetail(); var drawer = document.querySelector("#oiOverlay .drawer"); if (drawer) drawer.scrollTop = 0;
+    var f = $(focusId); if (f && !f.disabled) f.focus();
+  }
   function renderSetupDetail() {
     var s = state.paSel; if (!s) return;
     $("oiTitle").textContent = s.symbol + " · " + s.name;
     $("oiSub").textContent = paStatusText(s) + " · as of the " + shortDate(state.setups.asof) + " close" + (s.sector ? " · " + s.sector : "") + (s.fo ? " · F&O" : "");
     var body = $("oiBody"); body.textContent = "";
+    var nb = paNeighbours(), nav = el("div", { "class": "paNav2" }), prev = el("button", { type: "button", id: "paPrev", title: nb.i > 0 ? nb.list[nb.i - 1].symbol : "" }, "\u25C0 Previous"), next = el("button", { type: "button", id: "paNext", title: nb.i >= 0 && nb.i < nb.list.length - 1 ? nb.list[nb.i + 1].symbol : "" }, "Next \u25B6");
+    prev.disabled = nb.i <= 0; next.disabled = nb.i < 0 || nb.i >= nb.list.length - 1;
+    prev.addEventListener("click", function () { paStep(-1, "paPrev"); }); next.addEventListener("click", function () { paStep(1, "paNext"); });
+    nav.appendChild(prev); nav.appendChild(next); nav.appendChild(el("span", null, nb.i < 0 ? "not in the current list" : (nb.i + 1) + " of " + nb.list.length + " in this list" + (nb.i < nb.list.length - 1 ? " \u00B7 next: " + nb.list[nb.i + 1].symbol : "") + " \u00B7 arrow keys also step"));
+    body.appendChild(nav);
     var plan = el("div", { "class": "paPlan" });
     var short = s.side === "short";
     [[short ? "Sell (short)" : "Entry", paPx(s.entry), s.status === "pending" ? "on a daily close " + (short ? "below" : "above") : "latest close", ""], ["Stop", paPx(s.stop), "risk -" + s.risk_pct.toFixed(1) + "%", "risk"],
@@ -2897,7 +2929,8 @@
   setInterval(function () { if (state.data && state.mode === "live") renderStatus(); }, 30000);
   $("oiClose").addEventListener("click", closeOi);
   $("oiOverlay").addEventListener("click", function (e) { if (e.target === $("oiOverlay")) closeOi(); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && (state.sel || state.paSel || state.paHist)) closeOi(); if (state.paHist && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); stepHist(e.key === "ArrowLeft" ? -1 : 1); } });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && (state.sel || state.paSel || state.paHist)) closeOi(); if (state.paHist && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); stepHist(e.key === "ArrowLeft" ? -1 : 1); }
+    if (state.paSel && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); paStep(e.key === "ArrowLeft" ? -1 : 1, e.key === "ArrowLeft" ? "paPrev" : "paNext"); } });
 
   /* ---------------------------------------------------------------- Update data: run the nightly builds by hand.
      A static page cannot start a GitHub Actions workflow by itself: it needs a GitHub token. Without one, each row links to the workflow's page on GitHub
@@ -3053,7 +3086,7 @@
   $("modeReplay").addEventListener("click", enterReplay);
   $("modeSwing").addEventListener("click", enterSwing);
   $("modeSetups").addEventListener("click", enterSetups);
-  [["paFo", "checked"], ["paGroup", "checked"], ["paCf", "checked"], ["paSide", "value"], ["paKind", "value"], ["paQual", "value"], ["paStatus", "value"], ["paMinRR", "value"], ["paMaxRisk", "value"], ["paSort", "value"]].forEach(function (k) {
+  [["paFo", "checked"], ["paFavOnly", "checked"], ["paGroup", "checked"], ["paCf", "checked"], ["paSide", "value"], ["paKind", "value"], ["paQual", "value"], ["paStatus", "value"], ["paMinRR", "value"], ["paMaxRisk", "value"], ["paSort", "value"]].forEach(function (k) {
     $(k[0]).addEventListener("change", function (e) { state[k[0]] = e.target[k[1]]; save(); if (state.paView === "hist") renderHist(); else renderSetups(); });
   });
   $("paQ").addEventListener("input", function (e) { state.paQ = e.target.value; if (state.paView === "hist") renderHist(); else renderSetups(); });
