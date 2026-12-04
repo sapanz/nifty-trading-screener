@@ -1,6 +1,6 @@
 """Price-action setups: weekly structure, traded on the daily chart (long side, plus the bearish setups below).
 
-Thirteen kinds, all but the last found on COMPLETED weekly candles and triggered by a DAILY close outside the structure:
+Fourteen kinds, all but the daily-structure ones (tlrc, cip) found on COMPLETED weekly candles and triggered by a DAILY close outside the structure:
   multiyear a close above the highest weekly high of the last 2-5 years, set at least 52 weeks ago (a high more than a year old).
   mretest   a multi-year high (set at least a year before) is broken by a daily close, price moves away from it and comes back into the OLD-HIGH ZONE (the old high -2% .. +2%) for
             the FIRST time and holds there (a close inside or above the zone, in the upper half of the candle); the trigger is a close above that candle's high, the stop just under that candle's low (`mr_stop_zone` puts it under the whole
@@ -18,6 +18,8 @@ Thirteen kinds, all but the last found on COMPLETED weekly candles and triggered
   flag (short)  SHORT, F&O only: bear flag - a fall of 20%+ in 8 weeks or fewer, then a 2-6 week bounce that keeps more than half of it; trigger = a daily close below the fall's low.
   tlrc      Trendline breakout + pause (long, the user's own rule - signals/tl_breakout.py): a stock breaks a falling daily trendline (3+ touches) on a green candle with high volume; a pause follows - a red candle or doji within 5 sessions, or a small range of 2-8 candles (no taller than 7%)
             right after it - that holds above the line; the trigger is a daily close above the pause's high, the stop just under its low, the target 3x the risk.
+  cip       CIP, change in polarity (long, signals/cip.py): a daily resistance zone faced at least twice (touched and turned back) is broken by a green candle; price runs 3%+ above it, comes
+            back, and a green candle forms ON the old resistance (its low within 1.5% above the zone, it closes inside or above it); the trigger is a daily close above that candle's high, the stop just under its low, the target 3x the risk.
   trendline     SHORT, F&O only: a rising daily trendline through at least 3 swing lows (signals/trendlines.find_break, daily settings) is broken by a red daily close.
   double / triple / hs / flag  the reversal and continuation shapes, restored at the user's request: W pattern / M pattern (double bottom / top), triple bottom / top,
             inverse head and shoulders / head and shoulders, bull flag / bear flag. Long = a daily close above the neckline (or the flag's pole top); the bearish twin
@@ -41,18 +43,19 @@ import numpy as np
 import pandas as pd
 
 from signals import swing_trendlines
+from signals import cip
 from signals import tl_breakout
 from signals.trendlines import daily_params, find_break, swing_lows
 from signals.weekly_zone_backtest import Params as ZoneParams
 from signals.weekly_zone_backtest import find_zones, weekly_bars
 
-KINDS = ("zone", "range", "triangle", "cup", "multiyear", "retest", "flag", "trendline", "double", "hs", "triple", "mretest", "tlrc")
+KINDS = ("zone", "range", "triangle", "cup", "multiyear", "retest", "flag", "trendline", "double", "hs", "triple", "mretest", "tlrc", "cip")
 NAMES = {("zone", "long"): "Weekly support zone", ("range", "long"): "Weekly range breakout", ("triangle", "long"): "Triangle breakout", ("cup", "long"): "Cup and handle",
          ("multiyear", "long"): "Multi-year breakout", ("mretest", "long"): "Multi-year high retest", ("retest", "short"): "Breakdown retest (short)", ("retest", "long"): "Breakout retest",
          ("zone", "short"): "Weekly resistance zone (short)", ("flag", "short"): "Bear flag (short)", ("trendline", "short"): "Trendline breakdown (short)",
          ("flag", "long"): "Bull flag", ("double", "long"): "W pattern (double bottom)", ("double", "short"): "M pattern (double top)",
          ("hs", "long"): "Inverse head and shoulders", ("hs", "short"): "Head and shoulders", ("triple", "long"): "Triple bottom", ("triple", "short"): "Triple top",
-         ("tlrc", "long"): "Trendline breakout + pause"}
+         ("tlrc", "long"): "Trendline breakout + pause", ("cip", "long"): "CIP - change in polarity"}
 KIND_NAMES = {k: next(n for (kk, _), n in NAMES.items() if kk == k) for k in KINDS}    # the name of each kind (its long side when it has one)
 
 
@@ -119,6 +122,20 @@ class Params:
     tl_trigger_days: int = 3            # ... and the trigger (a daily close above the pause's high) within this many sessions of it
     tl_spacing: int = 10                # sessions between two breakouts of the same stock
     tl_rr: float = 3.0                  # the target: this many times the risk (the stop is under the pause's low)
+    cip_min_touch: int = 2              # CIP (change in polarity, long): the resistance zone was faced at least this many times (swing highs within `cip_tol` of each other, `cip_min_gap` sessions apart) ...
+    cip_tol: float = 0.015
+    cip_min_gap: int = 5
+    cip_lookback: int = 160             # ... within this many sessions before the breakout
+    cip_pull: float = 3.0               # each touch came back: a pullback of at least this % before the next touch
+    cip_poke: float = 1.0               # no high more than this % above the zone before the breakout, and no close above it
+    cip_depth: float = 0.5              # the zone runs from its lowest touch (less this %) up to its highest touch
+    cip_spacing: int = 5                # sessions between two breakouts of the same stock
+    cip_away: float = 3.0               # after the breakout price trades at least this % above the zone before the retest counts
+    cip_window: int = 30                # the green candle on the old resistance comes within this many sessions of the breakout
+    cip_buf: float = 1.5                # the candle's low gets down to the zone's top plus this % buffer ("near")
+    cip_fail: float = 2.0               # a close more than this % under the zone's bottom: the breakout failed
+    cip_trigger_days: int = 3           # the trigger (a daily close above the green candle's high) within this many sessions
+    cip_rr: float = 3.0                 # the target: this many times the risk (the stop is just under the candle's low)
     tl_q_risk: float = 4.0              # the quality tag: the stop is at least this % below the entry ...
     tl_q_atr: float = 3.0               # ... the stock's average daily range (14-day ATR) is at least this % of its price ...
     tl_q_breadth: float = 0.5           # ... and at least this share of the market-cap universe is above its own short-term average (market breadth)
@@ -1003,6 +1020,37 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         geo, why = tl_item(s, n - 1)
         pending.append({"kind": "tlrc", "side": "long", "i": n - 1, "w": w_now, "level": s["hi"], "entry": entry, **pl, "geo": geo, "f": {**_features(d, n - 1), "vol": float(s["vol"])},
                         "reason": why + f"; waiting for a daily close above {s['hi']:,.1f} (stop under {s['lo']:,.1f})"})
+    # --- CIP, change in polarity (long): a resistance zone faced 2+ times is broken, price comes back and a green candle forms on the old resistance
+    cp_hit, cp_wait = cip.scan(d["o"], d["h"], d["l"], d["c"], p)
+
+    def cip_item(t: dict) -> tuple[dict, str]:
+        zlo, zhi = t["zone"]
+        geo = {"from": day(t["touches"][0]), "to": day(t["j"]), "level": round(t["hi"], 2), "base": round(t["lo"], 2), "floor": round(zhi, 2), "band_top": round(zhi, 2), "top": round(zhi, 2),
+               "zone_lo": round(zlo, 2), "zone_hi": round(zhi, 2), "break_date": day(t["b"]), "retest_date": day(t["j"]), "source": "cip", "touches": [[day(q), round(float(d["h"][q]), 2)] for q in t["touches"]]}
+        why = (f"resistance zone {zlo:,.1f}-{zhi:,.1f} faced {len(t['touches'])} times (last on {dates[t['touches'][-1]].strftime('%d %b')}), broken on {dates[t['b']].strftime('%d %b')}; "
+               f"price rose {(t['peak'] / zhi - 1) * 100:.0f}% and came back, and a green candle formed on the old resistance on {dates[t['j']].strftime('%d %b')} "
+               f"(low {t['lo']:,.1f}, close {d['c'][t['j']]:,.1f}) - resistance turned support")
+        return geo, why
+    for t in cp_hit:
+        i = t["i"]
+        w = int(wk_of[i])
+        if i < 260 or w < 40:
+            continue
+        pl = plan_multiple(d["c"][i], t["lo"] * (1 - buf), p.cip_rr, p)
+        if pl is None:
+            continue
+        geo, why = cip_item(t)
+        triggers.append({"kind": "cip", "side": "long", "i": i, "w": w, "level": t["hi"], **pl, "geo": geo, "f": _features(d, i), "reason": why + f"; daily close {d['c'][i]:,.1f} above its high {t['hi']:,.1f}"})
+    for t in cp_wait:
+        if n - 1 < 260 or w_now < 40:
+            continue
+        entry = t["hi"] * (1 + buf)
+        pl = plan_multiple(entry, t["lo"] * (1 - buf), p.cip_rr, p)
+        if pl is None:
+            continue
+        geo, why = cip_item(t)
+        pending.append({"kind": "cip", "side": "long", "i": n - 1, "w": w_now, "level": t["hi"], "entry": entry, **pl, "geo": geo, "f": _features(d, n - 1),
+                        "reason": why + f"; waiting for a daily close above {t['hi']:,.1f} (stop under {t['lo']:,.1f})"})
     # --- a multi-year high broken, then its first retest holds as support (long only)
     mr, mp = mretest_scan(d, p)
     for t in mr:
