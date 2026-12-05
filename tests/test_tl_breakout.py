@@ -60,7 +60,8 @@ def test_trigger_stop_and_target():
     s = trig[0]
     assert s["side"] == "long" and s["i"] == 285 and s["target_kind"] == "multiple" and s["rr"] == 3.0
     assert s["level"] == df["high"].iloc[r]
-    assert abs(s["stop"] - df["low"].iloc[r] * (1 - 0.003)) < 1e-9                           # just under the red candle's low
+    atr = s["f"]["atr_pct"] / 100 * df["close"].iloc[285]
+    assert abs(s["stop"] - (df["low"].iloc[r] - pa.Params().tl_stop_atr * atr)) < 1e-9       # one ATR under the red candle's low
     risk = df["close"].iloc[285] - s["stop"]
     assert abs(s["target"] - (df["close"].iloc[285] + 3 * risk)) < 1e-9
     g = s["geo"]
@@ -130,7 +131,7 @@ def test_a_small_range_after_the_breakout_is_a_pause_too():
     trig, pend = _tlrc(df)
     assert len(trig) == 1 and not pend
     s = trig[0]
-    assert s["i"] == t + 4 and s["level"] == 192.3 and abs(s["stop"] - 190.6 * (1 - 0.003)) < 1e-9
+    assert s["i"] == t + 4 and s["level"] == 192.3 and abs(s["stop"] - (190.6 - pa.Params().tl_stop_atr * s["f"]["atr_pct"] / 100 * df["close"].iloc[s["i"]])) < 1e-9
     g = s["geo"]
     assert g["halt"] == "range" and g["halt_n"] == 3 and g["red_date"] == df.index[t + 1].strftime("%Y-%m-%d") and g["halt_to"] == df.index[t + 3].strftime("%Y-%m-%d")
     assert "3-candle range" in s["reason"] and "190.6-192.3" in s["reason"]
@@ -187,11 +188,12 @@ from signals import price_action_board as pb  # noqa: E402
 from signals import price_action_model as pm  # noqa: E402
 
 
-def test_the_quality_tag_needs_all_three_conditions():
+def test_the_quality_tag_is_a_healthy_market():
     p = pa.Params()
-    assert pa.tl_quality(4.0, 3.0, 0.5, p) == {"risk": True, "atr": True, "breadth": True, "ok": True}
-    assert not pa.tl_quality(3.9, 3.5, 0.6, p)["ok"] and not pa.tl_quality(5, 2.9, 0.6, p)["ok"] and not pa.tl_quality(5, 3.5, 0.49, p)["ok"]
-    assert pa.tl_quality(5, float("nan"), 0.6, p)["ok"] is False and pa.tl_quality(5, 3.5, None, p)["ok"] is False        # missing data is a fail
+    assert p.tl_q_breadth == 0.70 and p.tl_q_risk == 0.0 and p.tl_q_atr == 0.0 and p.tl_stop_atr == 1.0 and p.tl_max_risk == 20.0
+    assert pa.tl_quality(2.0, 1.0, 0.70, p) == {"risk": True, "atr": True, "breadth": True, "ok": True}          # stop size and range are not tested any more
+    assert not pa.tl_quality(8.0, 5.0, 0.69, p)["ok"] and pa.tl_quality(5, float("nan"), 0.8, p)["ok"] is True
+    assert pa.tl_quality(5, 3.5, None, p)["ok"] is False and pa.tl_quality(5, 3.5, float("nan"), p)["ok"] is False        # missing breadth is a fail
 
 
 def _bars(highs, lows, opens, closes):

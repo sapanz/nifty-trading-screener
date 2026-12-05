@@ -140,9 +140,11 @@ class Params:
     cip_stop_atr: float = 1.0           # the stop sits this many ATRs (14-day) under the green candle's low: a stop just under the low is inside the daily noise (69% stopped out, 45% of those had been +1R first)
     cip_max_risk: float = 20.0          # the widest stop (% of the entry) CIP takes - the wide stop needs more room than the other kinds' 12%
     cip_q_breadth: float = 0.70         # the quality tag: at least this share of the universe is above its own 50-session average on the trigger day (the stocks' common mood)
-    tl_q_risk: float = 4.0              # the quality tag: the stop is at least this % below the entry ...
-    tl_q_atr: float = 3.0               # ... the stock's average daily range (14-day ATR) is at least this % of its price ...
-    tl_q_breadth: float = 0.5           # ... and at least this share of the market-cap universe is above its own short-term average (market breadth)
+    tl_stop_atr: float = 1.0            # the stop sits this many ATRs (14-day) under the pause's low (a stop just under the low is inside the daily noise) ...
+    tl_max_risk: float = 20.0           # ... up to this % of the entry
+    tl_q_risk: float = 0.0              # the quality tag is the market alone since Dec 2026 (the wide stop does what the old stop-size and ATR tests did): no minimum stop size ...
+    tl_q_atr: float = 0.0               # ... no minimum daily range ...
+    tl_q_breadth: float = 0.70          # ... and at least this share of the market-cap universe is above its own 50-session average (market breadth; it was 50% until Dec 2026)
     tl_trail: int = 20                  # the alternative exit: the stop moves up under the lowest low of the last 20 sessions (once 20 sessions have passed since the entry), no target ...
     tl_trail_hold: int = 60             # ... and the trade is closed after this many sessions
 
@@ -714,9 +716,9 @@ def plan(ref: float, stop: float, wH: np.ndarray, w: int, height: float, level: 
 
 
 def tl_quality(risk_pct: float, atr_pct: float, breadth: float, p: Params = Params()) -> dict:
-    """The trendline setup's quality tag. Calm stocks and tight stops lose: the stop sits inside the normal daily noise, and in a weak market the breakouts fail more. Picked on the
-    2022-23 trades and held out on 2024-26 (the rest of those years: -0.2R to -0.3R a trade, the quality ones about 0 to +0.1R). Missing data counts as a fail."""
-    ok = lambda x, lo: bool(x is not None and not (isinstance(x, float) and np.isnan(x)) and x >= lo)      # noqa: E731
+    """The trendline setup's quality tag: a healthy market (`tl_q_breadth` of the universe above its own 50-session average). Until Dec 2026 it also asked for a stop at least 4% away and a
+    stock that moves at least 3% a day - the stop now sits 1 ATR under the pause's low, which does that job (research, Dec 2026). A minimum of 0 means "not tested". Missing breadth counts as a fail."""
+    ok = lambda x, lo: bool(lo <= 0 or (x is not None and not (isinstance(x, float) and np.isnan(x)) and x >= lo))      # noqa: E731  (a minimum of 0 = not tested)
     parts = {"risk": ok(risk_pct, p.tl_q_risk), "atr": ok(atr_pct, p.tl_q_atr), "breadth": ok(breadth, p.tl_q_breadth)}
     return {**parts, "ok": all(parts.values())}
 
@@ -992,6 +994,10 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
     tl_hit, tl_wait = tl_breakout.scan(d["o"], d["h"], d["l"], d["c"], d["v"], p)
     day = lambda x: dates[x].strftime("%Y-%m-%d")                               # noqa: E731
 
+    def tl_stop(s: dict, at: int) -> float:                                     # under the pause's low by `tl_stop_atr` ATRs (the 14-day ATR as of the trigger / last close)
+        a = _features(d, at)["atr_pct"] / 100 * d["c"][at]
+        return s["lo"] - p.tl_stop_atr * (a if a == a else 0.0)
+
     def tl_item(s: dict, end: int) -> tuple[dict, str]:
         ln, a, t = s["line"], s["line"]["a"], s["t"]
         at_end = d["h"][a] + ln["slope"] * (end - a)
@@ -1007,7 +1013,7 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         w = int(wk_of[i])
         if i < 260 or w < 40:
             continue
-        pl = plan_multiple(d["c"][i], s["lo"] * (1 - buf), p.tl_rr, p)
+        pl = plan_multiple(d["c"][i], tl_stop(s, i), p.tl_rr, replace(p, max_risk_pct=p.tl_max_risk))
         if pl is None:
             continue
         geo, why = tl_item(s, i)
@@ -1018,7 +1024,7 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         if n - 1 < 260 or w_now < 40:
             continue
         entry = s["hi"] * (1 + buf)
-        pl = plan_multiple(entry, s["lo"] * (1 - buf), p.tl_rr, p)
+        pl = plan_multiple(entry, tl_stop(s, n - 1), p.tl_rr, replace(p, max_risk_pct=p.tl_max_risk))
         if pl is None:
             continue
         geo, why = tl_item(s, n - 1)

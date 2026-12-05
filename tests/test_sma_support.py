@@ -34,7 +34,10 @@ def test_a_green_candle_on_a_rising_average_is_a_signal_and_the_plan_is_above_it
     sig = [s for s in ss.signals(df, "D", None) if s["i"] == t]
     assert len(sig) == 1
     s = sig[0]
-    assert abs(s["entry"] - h[t]) < 1e-9 and abs(s["stop"] - l[t] * 0.999) < 1e-9 and s["slope"] >= 1.0
+    tr_ = np.maximum.reduce([df["high"].to_numpy()[1:] - df["low"].to_numpy()[1:], np.abs(df["high"].to_numpy()[1:] - df["close"].to_numpy()[:-1]), np.abs(df["low"].to_numpy()[1:] - df["close"].to_numpy()[:-1])])
+    atr = float(tr_[t - 14:t].mean())                                                    # the 14-day average true range as of the signal candle
+    assert abs(s["entry"] - h[t]) < 1e-9 and s["slope"] >= 1.0
+    assert abs(s["stop"] - (l[t] * 0.999 - ss.TF["D"]["stop_atr"] * atr)) < 1e-6 and s["stop"] < l[t] * 0.999     # the daily long's stop is 1 ATR under the candle's low (not just under it)
     assert s["rr"] >= 1.5 and s["target"] > s["entry"] > s["stop"] and s["target_kind"] in ("resistance", "3R")
     assert s["sector_ok"] is False and s["vr"] is not None
 
@@ -443,7 +446,8 @@ def test_the_payloads_carry_the_weekly_long_with_breadth_no_target_and_the_trail
     wlong = [r for r in hist["rows"] if r[col["tf"]] == 1 and r[col["side"]] == 0]
     assert wlong and all(r[col["target"]] == 0 and r[col["out"]] in (0, 3) and 0 <= r[col["br"]] <= 100 for r in wlong) and any(r[col["out"]] == 3 for r in wlong)
     assert ss.HIST_OUT == ["stop", "target", "time", "trail"]
-    assert all(r[col["br"]] == -1 for r in hist["rows"] if r[col["tf"]] == 0)
+    assert all(-1 <= r[col["br"]] <= 100 for r in hist["rows"] if r[col["tf"]] == 0)                 # the daily rows carry the daily market breadth too (-1 when unknown)
+    assert out["breadth_now_d"] is not None and out["gate_breadth"] == ss.GATE_BREADTH == 70.0
 
 
 def test_the_page_has_the_breadth_filter_the_weekly_preset_and_ignores_the_sector_for_the_weekly_long():
@@ -467,3 +471,9 @@ def test_a_green_weekly_candle_closing_just_under_the_average_is_still_support(m
     on_it, w3, _, _ = _weekly_world()
     assert [x for x in ss.signals(on_it, "W", None, "long") if x["w"] == w3]                           # a close above the average is a signal with or without the allowance
     assert not [x for x in ss.signals(near, "D", None, "long") if x.get("close_pct") is not None]       # the daily list is untouched
+
+
+def test_the_today_page_shows_the_market_gate_and_the_breadth_filter_covers_both_bullish_lists():
+    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    assert 'id="tdMkt"' in html and "breadth_now_d" in html and "gate_breadth" in html and "Market gate for the swing, positional, CIP and trendline setups" in html
+    assert 'state.smaSide === "long" && state.smaBr !== "any"' in html and '$("smaBrLbl").hidden = state.smaSide !== "long"' in html

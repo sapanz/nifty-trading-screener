@@ -41,10 +41,12 @@ from signals.weekly_zone_backtest import weekly_bars
 
 COST_PCT = 0.10
 STOP_BUFFER = 0.001
+GATE_BREADTH = 70.0                 # the market gate: the long lists earn their edge when at least this % of stocks are above their own average (below it the daily list is about break-even)
 MIN_RR, DEFAULT_RR, MAX_RR = 1.5, 3.0, 4.0
 SECTOR_MIN_STOCKS = 3
 TF = {
-    "D": dict(n=21, slope_bars=10, slope_pct=1.0, short_up=3, near_pct=1.5, below_pct=3.0, min_risk=0.5, max_risk=8.0, max_hold=20, vol_default=1.5, name="moving average"),
+    "D": dict(n=21, slope_bars=10, slope_pct=1.0, short_up=3, near_pct=1.5, below_pct=3.0, min_risk=0.5, max_risk=8.0, max_hold=20, vol_default=1.5, name="moving average",
+              stop_atr=1.0, max_risk_long=12.0),    # the daily LONG: the stop sits this many ATRs (14-day) under the signal candle's low (a stop just under the low is inside the daily noise), up to 12% away
     "W": dict(n=30, slope_bars=8, slope_pct=1.0, short_up=4, near_pct=3.0, below_pct=5.0, min_risk=1.0, max_risk=8.0, max_hold=130, vol_default=1.2, name="moving average",
               close_under_pct=1.0),            # the weekly LONG also takes a green candle that closes up to this % UNDER the average (it is still support); 0 = at or above only
 }
@@ -105,6 +107,13 @@ def breadth_weekly(frames: dict[str, pd.DataFrame]) -> pd.Series:
     wc = pd.DataFrame({s: weekly_bars(df.set_axis(pd.DatetimeIndex(df.index).normalize()))["close"] for s, df in frames.items()}).sort_index()
     avg = wc.rolling(TF["W"]["n"]).mean()
     return ((wc > avg).where(wc.notna() & avg.notna())).mean(axis=1)
+
+
+def breadth_daily(frames: dict[str, pd.DataFrame]) -> pd.Series:
+    """Market breadth by session: the share (0-1) of the stocks in `frames` whose close is above their own 50-session average (the daily list's market gauge)."""
+    close = pd.DataFrame({s: df["close"].set_axis(pd.DatetimeIndex(df.index).normalize()) for s, df in frames.items()}).sort_index()
+    avg = close.rolling(50).mean()
+    return ((close > avg).where(close.notna() & avg.notna())).mean(axis=1)
 
 
 def breadth_at(breadth: pd.Series | None, date: pd.Timestamp) -> float | None:
@@ -170,8 +179,13 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             return c > o and c >= s * (1 - under) and l <= s * (1 + cfg["near_pct"] / 100) and l >= s * (1 - cfg["below_pct"] / 100)
         return c < o and c <= s and h >= s * (1 - cfg["near_pct"] / 100) and h <= s * (1 + cfg["below_pct"] / 100)
 
-    def trigger(h, l):
-        return (float(h), float(l * (1 - STOP_BUFFER))) if long else (float(l), float(h * (1 + STOP_BUFFER)))
+    def trigger(h, l, atr=0.0):
+        return (float(h), float(l * (1 - STOP_BUFFER) - atr)) if long else (float(l), float(h * (1 + STOP_BUFFER)))
+
+    atr14 = None
+    if tf == "D" and long and cfg.get("stop_atr"):
+        tr_ = np.r_[np.nan, np.maximum.reduce([H[1:] - L[1:], np.abs(H[1:] - C[:-1]), np.abs(L[1:] - C[:-1])])]
+        atr14 = pd.Series(tr_).rolling(14).mean().to_numpy()                                # the 14-day average true range, in price
 
     if tf == "D":
         sma, sma50 = pd.Series(C).rolling(n).mean().to_numpy(), pd.Series(C).rolling(50).mean().to_numpy()
@@ -188,8 +202,10 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             up = None if w - W_SMA_UP_WEEKS < 0 or np.isnan(w30[w - W_SMA_UP_WEEKS]) or np.isnan(w30[w]) else int(w30[w] > w30[w - W_SMA_UP_WEEKS])
             if long and weekly_up and not (w - weekly_up >= 0 and not np.isnan(w30[w - weekly_up]) and w30[w] > w30[w - weekly_up]):
                 continue                                                                      # (optional hard filter)
-            entry, stop = trigger(H[t], L[t])
-            if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:
+            if atr14 is not None and np.isnan(atr14[t]):
+                continue
+            entry, stop = trigger(H[t], L[t], cfg["stop_atr"] * atr14[t] if atr14 is not None else 0.0)
+            if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= (cfg["max_risk_long"] if atr14 is not None else cfg["max_risk"]):
                 continue
             pl = _plan(entry, stop, wH, wL, int(wk_of[t]), side)
             if pl is None:
@@ -369,7 +385,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
     flags = sector_flags(frames, sectors)
     tables = tables if tables is not None else collect_trend_tables(frames, sectors)
     asof = max(pd.DatetimeIndex(df.index).normalize()[-1] for df in frames.values())
-    breadth = breadth_weekly(frames)
+    breadth, breadth_d = breadth_weekly(frames), breadth_daily(frames)
     rows = []
     for symbol, df in frames.items():
         sec = sectors.get(symbol)
@@ -389,14 +405,14 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                         "price": round(r["price"], 2), "sma": round(r["sma"], 2), "slope": round(r["slope"], 1), "entry": round(r["entry"], 2), "stop": round(r["stop"], 2),
                         "target": None if r["target"] is None else round(r["target"], 2), "target_kind": r["target_kind"], "trail": r["target_kind"] == "trail", "risk_pct": round(r["risk_pct"], 2),
                         "reward_pct": None if r["reward_pct"] is None else round(r["reward_pct"], 2), "rr": None if r["rr"] is None else round(r["rr"], 2),
-                        "breadth": breadth_at(breadth, r["date"]) if tf == "W" else None,
+                        "breadth": breadth_at(breadth if tf == "W" else breadth_d, r["date"]),
                         "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags, "trend": trend_rank(r, tables) if tf == "D" and side == "long" and tables else None, "w30up": r.get("w30up") if tf == "D" else None,
                         "reason": reason(r, cfg),
                         "candles": {"d": [d.strftime("%Y-%m-%d") for d in pd.DatetimeIndex(bars.index).normalize()], "c": [[round(float(x), 2) for x in row] for row in bars[["open", "high", "low", "close"]].to_numpy()],
                                     "sma": [None if np.isnan(v) else round(float(v), 2) for v in avg]}})
     rows.sort(key=lambda r: (r["tf"], r["side"], -(r["vr"] or 0)))
     return {"asof": asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "rows": rows, "universe": len(frames), "sectors": len(flags), "clear_percentile": CLEAR_PERCENTILE,
-            "breadth_now": breadth_at(breadth, breadth.index[-1]) if len(breadth) else None,
+            "breadth_now": breadth_at(breadth, breadth.index[-1]) if len(breadth) else None, "breadth_now_d": breadth_at(breadth_d, breadth_d.index[-1]) if len(breadth_d) else None, "gate_breadth": GATE_BREADTH,
             "defaults": {"D": TF["D"]["vol_default"], "W": TF["W"]["vol_default"]}}
 
 
@@ -413,7 +429,7 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
     ratio, the sector flag, `tr` (the trend rank 0-100 of a daily long trade, -1 for the others) `sl` (how far the average moved over its slope window, in %, negative for a bearish signal) and `wu` (1 when the weekly 30 SMA was rising at a daily signal, 0 when not, -1 for the weekly timeframe / unknown) and `br` (the market breadth of the signal's week, in %, -1 for a daily trade). The weekly long has no target (target 0, exit code 3 = sold after a weekly close under the average). The sector, volume, trend and breadth filters of the page then work on it."""
     flags = sector_flags(frames, sectors)
     tables = tables if tables is not None else collect_trend_tables(frames, sectors)
-    breadth = breadth_weekly(frames)
+    breadth, breadth_d = breadth_weekly(frames), breadth_daily(frames)
     symbols, rows = [], []
     day = lambda d: int((pd.Timestamp(d).normalize() - EPOCH).days)             # noqa: E731
     for symbol, df in frames.items():
@@ -434,7 +450,7 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                     mine.append([0, 0 if tf == "D" else 1, 0 if side == "long" else 1, day(sig["date"]), day(dates[tr["entry_i"]]), round(tr["entry"], 2), round(sig["stop"], 2),
                                  0 if sig["target"] is None else round(sig["target"], 2), day(dates[tr["exit_i"]]), round(tr["exit"], 2), HIST_OUT.index(tr["reason"]), round(pct, 2), round(r, 2),
                                  round(sig["vr"], 2), int(bool(sig["sector_ok"])), trend_rank(sig, tables) if tf == "D" and side == "long" and tables else -1, round(sig["slope"], 2),
-                                 -1 if sig.get("w30up") is None else sig["w30up"], -1 if tf == "D" or breadth_at(breadth, sig["date"]) is None else int(round(breadth_at(breadth, sig["date"])))])
+                                 -1 if sig.get("w30up") is None else sig["w30up"], -1 if breadth_at(breadth if tf == "W" else breadth_d, sig["date"]) is None else int(round(breadth_at(breadth if tf == "W" else breadth_d, sig["date"])))])
         if mine:
             symbols.append(symbol)
             rows += [[len(symbols) - 1] + m[1:] for m in mine]

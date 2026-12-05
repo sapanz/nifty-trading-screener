@@ -225,7 +225,7 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
                 if (sg * (worst[t["i"] + 1:] - t["stop"]) <= 0).any() or (sg * (best[t["i"] + 1:] - t["target"]) >= 0).any():
                     continue
             risk = sg * (last - t["stop"])
-            if not risk > 0 or not (p.min_risk_pct <= risk / last * 100 <= (p.cip_max_risk if t["kind"] == "cip" else p.max_risk_pct)) or sg * (t["target"] - last) <= 0:
+            if not risk > 0 or not (p.min_risk_pct <= risk / last * 100 <= (p.cip_max_risk if t["kind"] == "cip" else p.tl_max_risk if t["kind"] == "tlrc" else p.max_risk_pct)) or sg * (t["target"] - last) <= 0:
                 continue
             found.append({**t, "status": "triggered", "age": age, "entry": last, "risk_pct": risk / last * 100, "reward_pct": sg * (t["target"] / last - 1) * 100,
                           "rr": sg * (t["target"] - last) / risk, "trigger_date": dates[t["i"]].strftime("%Y-%m-%d")})

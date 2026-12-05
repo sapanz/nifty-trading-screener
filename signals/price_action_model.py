@@ -174,7 +174,7 @@ def collect(frames: dict[str, pd.DataFrame], ctx: dict | None = None, p: pa.Para
         o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
         flags = trend_exit_flags(dates, c) if any(t["kind"] in TREND_KINDS for t in triggers) else None
         for t in triggers:
-            res = outcome(o, h, l, c, t["i"], t["stop"], t["target"], replace(p, max_risk_pct=p.cip_max_risk) if t["kind"] == "cip" else p, t.get("side", "long"))
+            res = outcome(o, h, l, c, t["i"], t["stop"], t["target"], replace(p, max_risk_pct=p.cip_max_risk if t["kind"] == "cip" else p.tl_max_risk) if t["kind"] in ("cip", "tlrc") else p, t.get("side", "long"))
             if res is None:
                 continue
             # the trade as it is taken: a target for most kinds (same as the fixed-target view the probability is fitted on), the trend exit for the others

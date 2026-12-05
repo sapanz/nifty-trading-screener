@@ -244,6 +244,7 @@
       <label>Risk per trade <select id="tdRisk" aria-label="Share of capital lost if the stop is hit"><option value="0.25">0.25%</option><option value="0.5">0.5%</option><option value="1">1%</option><option value="1.5">1.5%</option><option value="2">2%</option></select></label>
       <button type="button" id="tdSkipBtn" hidden></button>
     </div>
+    <div id="tdMkt" class="momBanner" hidden></div>
     <div id="tdGate" class="momBanner"></div>
     <h3 class="tdSub">Buy tomorrow at the open</h3>
     <div class="tablewrap"><table id="tdBuyTable"><thead><tr><th class="l">Stock</th><th>Buy up to</th><th>Quantity</th><th>Amount</th><th>Stop</th><th>Close today</th><th></th></tr></thead><tbody id="tdBuyRows"></tbody></table></div>
@@ -316,7 +317,7 @@
       <label>Timeframe <select id="smaTf" aria-label="Daily or weekly"><option value="D">Daily average</option><option value="W">Weekly average</option></select></label>
       <label><span id="smaSecLbl">Sector support</span> <select id="smaSec" aria-label="Sector support"><option value="on">Required</option><option value="off">Off</option></select></label>
       <label>Volume vs 20-avg <select id="smaVol" aria-label="Volume support"><option value="auto">Default (daily 1.5x, weekly 1.2x)</option><option value="any">Off</option><option value="1">at least 1.0x</option><option value="1.2">at least 1.2x</option><option value="1.5">at least 1.5x</option><option value="2">at least 2x</option></select></label>
-      <label id="smaBrLbl" hidden>Market breadth <select id="smaBr" aria-label="Share of stocks above their own weekly average, for the weekly bullish list"><option value="any">Any</option><option value="50">At least 50% of stocks above their average</option><option value="60">At least 60%</option><option value="70">At least 70%</option></select></label>
+      <label id="smaBrLbl" hidden>Market breadth <select id="smaBr" aria-label="Share of stocks above their own average, for the bullish lists"><option value="any">Any</option><option value="50">At least 50% of stocks above their average</option><option value="60">At least 60%</option><option value="70">At least 70%</option></select></label>
       <label id="smaTrendLbl">Trend <select id="smaTrend" aria-label="Trend strength"><option value="any">Any</option><option value="clear">Clear uptrend only (top fifth)</option></select></label>
       <label id="smaW30Lbl">Weekly trend <select id="smaW30" aria-label="Weekly average rising"><option value="any">Any</option><option value="up">Weekly average rising only</option></select></label>
       <label><input type="checkbox" id="smaFo"> F&amp;O stocks only</label>
@@ -864,6 +865,11 @@
     if (state.mode !== "today") return;
     renderMyTrades();
     var d = state.lt, gate = $("tdGate"), buy = $("tdBuyRows"), hold = $("tdHoldRows"), verdict = $("tdVerdict");
+    var mk = $("tdMkt"), sm0 = state.sma;                                  // the market gate of the swing, positional, CIP and trendline lists
+    if (sm0 && sm0.breadth_now_d !== null && sm0.breadth_now_d !== undefined) {
+      var gb = sm0.gate_breadth || 70, on = sm0.breadth_now_d >= gb; mk.hidden = false; mk.className = "momBanner" + (on ? "" : " warn");
+      mk.textContent = "Market gate for the swing, positional, CIP and trendline setups: " + (on ? "ON" : "OFF - nothing new") + " · " + sm0.breadth_now_d + "% of stocks are above their own average (the setups earn their edge at " + gb + "% or more)";
+    } else mk.hidden = true;
     if (document.activeElement !== $("tdCap")) $("tdCap").value = state.ltCap; $("tdRisk").value = state.ltRisk;
     buy.textContent = ""; hold.textContent = "";
     var msg = function (tb, cols, t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: String(cols), "class": "mute" }, t)); tb.appendChild(tr); };
@@ -1545,7 +1551,7 @@
   /* ---------- bullish SMA support: a green candle on a clearly rising daily / weekly average in a supported sector; buy above its high, stop below its low.
      The rules and the numbers behind them are signals/sma_support.py and scripts/backtest_sma_support.py; sma_support.json comes from the price action build ---------- */
   function smaWeeklyLong() { return state.smaTf === "W" && state.smaSide === "long"; }                  // the weekly bullish strategy does not look at the sector
-  function smaBrMin() { return smaWeeklyLong() && state.smaBr !== "any" ? parseFloat(state.smaBr) : 0; }   // the manual market-breadth filter (percent of stocks above their own weekly average)
+  function smaBrMin() { return state.smaSide === "long" && state.smaBr !== "any" ? parseFloat(state.smaBr) : 0; }   // the manual market-breadth filter (percent of stocks above their own average): both bullish lists
   function smaRowsList() {
     var d = state.sma; if (!d) return [];
     var vth = state.smaVol === "auto" ? (d.defaults || { D: 1.5, W: 1.2 })[state.smaTf] : state.smaVol === "any" ? 0 : parseFloat(state.smaVol);
@@ -1864,7 +1870,7 @@
     var histView = state.smaView === "hist";
     $("smaViewLive").setAttribute("aria-pressed", String(!histView)); $("smaViewHist").setAttribute("aria-pressed", String(histView));
     Array.prototype.forEach.call(sec.querySelectorAll(".smaHist"), function (n) { n.hidden = !histView; }); Array.prototype.forEach.call(sec.querySelectorAll(".smaLive"), function (n) { n.hidden = histView; });
-    ["smaSide", "smaTf", "smaSec", "smaVol", "smaBr", "smaTrend", "smaW30", "smaSort", "smaYear", "smaResult", "smaShow", "smaHSort"].forEach(function (k) { if ($(k)) $(k).value = state[k]; }); $("smaBrLbl").hidden = !smaWeeklyLong(); $("smaSec").disabled = smaWeeklyLong(); $("smaTrendLbl").hidden = !(state.smaTf === "D" && state.smaSide === "long"); $("smaW30Lbl").hidden = !(state.smaTf === "D" && state.smaSide === "long"); $("smaFo").checked = state.smaFo; $("smaPresetFo").setAttribute("aria-pressed", String(smaPresetOn())); $("smaPresetW").setAttribute("aria-pressed", String(smaPresetWOn()));
+    ["smaSide", "smaTf", "smaSec", "smaVol", "smaBr", "smaTrend", "smaW30", "smaSort", "smaYear", "smaResult", "smaShow", "smaHSort"].forEach(function (k) { if ($(k)) $(k).value = state[k]; }); $("smaBrLbl").hidden = state.smaSide !== "long"; $("smaSec").disabled = smaWeeklyLong(); $("smaTrendLbl").hidden = !(state.smaTf === "D" && state.smaSide === "long"); $("smaW30Lbl").hidden = !(state.smaTf === "D" && state.smaSide === "long"); $("smaFo").checked = state.smaFo; $("smaPresetFo").setAttribute("aria-pressed", String(smaPresetOn())); $("smaPresetW").setAttribute("aria-pressed", String(smaPresetWOn()));
     if (histView) { renderSmaHist(); return; }
     var body = $("smaRows"); body.textContent = "";
     var d = state.sma, daily = state.smaTf === "D", bull = state.smaSide === "long";
@@ -2400,7 +2406,7 @@
   function paPx(v) { return v.toLocaleString("en-IN", { maximumFractionDigits: v >= 1000 ? 1 : 2 }); }
   function paStatusText(s) { return s.status === "pending" ? "Waiting - close " + (s.side === "short" ? "below " : "above ") + paPx(s.geo.level) : s.age === 0 ? "Triggered today" : "Triggered " + s.age + (s.age === 1 ? " session ago" : " sessions ago"); }
   /* Favorite setup types: starred in the box next to the Setup filter; "Favorites only" keeps just those types in the list, in the backtest and when stepping through charts */
-  function qualTitle(kind) { return kind === "cip" ? "Passes the quality tag: the market is healthy (most stocks are above their short-term average)" : "Passes the quality tag: a stop at least 4% away, a stock that moves at least 3% a day and a strong market"; }
+  function qualTitle(kind) { return "Passes the quality tag: the market is healthy (most stocks are above their short-term average)"; }
   function renderFavs() {
     var box = $("paFavList"), n = 0; box.textContent = "";
     Array.prototype.forEach.call($("paKind").options, function (o) {
