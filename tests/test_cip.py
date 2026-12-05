@@ -10,10 +10,10 @@ P = pa.Params()
 HTML = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
 
 
-def _build(touch2=99.5, retest_low=100.6, retest_green=True, retest_close=103.0, after=None, breakout_close=103.0):
+def _build(pad=220, touch2=99.5, retest_low=100.6, retest_green=True, retest_close=103.0, after=None, breakout_close=103.0):
     """220 quiet sessions around 70, then: a swing high at 100, a pullback, a second touch, a pullback, the breakout, a run to 108, the retest candle and what follows."""
     rng = np.random.default_rng(3)
-    closes = list(70 + rng.normal(0, 0.4, 220))
+    closes = list(70 + rng.normal(0, 0.4, pad))
     rows = [(c, c + 0.3, c - 0.3, c) for c in closes]                       # (open, high, low, close); open = close here: a flat quiet start
     o = list(np.array([r[0] for r in rows])); h = [r[1] for r in rows]; l = [r[2] for r in rows]; c = [r[3] for r in rows]
 
@@ -86,10 +86,23 @@ def test_a_breakout_that_closes_back_under_the_zone_fails():
 def test_the_kind_is_registered_in_the_scan_the_model_and_the_page():
     assert "cip" in pa.KINDS and pa.KIND_NAMES["cip"] == "CIP - change in polarity"
     assert 'value="cip"' in HTML and '"tlrc", "cip"]' in HTML and 's.kind === "cip"' in HTML
-    o, h, l, c = _build()
-    n = len(c)
     import pandas as pd
-    df = pd.DataFrame({"open": o, "high": h, "low": l, "close": c, "volume": np.full(n, 1e6)}, index=pd.bdate_range("2023-01-02", periods=n))
+    o, h, l, c = _build(pad=470)
+    n = len(c)
+    df = pd.DataFrame({"open": o, "high": h, "low": l, "close": c, "volume": np.full(n, 1e6)}, index=pd.bdate_range("2022-01-03", periods=n))
     trig, _ = pa.scan_stock(df, P)
     got = [t for t in trig if t["kind"] == "cip"]
-    assert len(got) <= 1                                                      # the full scan runs the kind (it may refuse a plan whose risk is outside the limits)
+    assert len(got) == 1
+    t = got[0]
+    j = int(np.where(np.isclose(h, 103.5))[0][-1])                             # the green candle on the old resistance (low 100.6)
+    atr_abs = t["f"]["atr_pct"] / 100 * c[t["i"]]
+    assert abs(t["stop"] - (l[j] - P.cip_stop_atr * atr_abs)) < 1e-6 and t["stop"] < l[j] * (1 - 0.003)      # the stop is 1 ATR under the candle's low, not just under it
+    assert t["target_kind"] == "multiple" and abs(t["rr"] - 3.0) < 1e-9
+
+
+def test_a_wide_stop_up_to_the_cip_limit_is_allowed_and_the_tag_is_breadth():
+    assert P.cip_max_risk == 20.0 and P.max_risk_pct == 12.0 and P.cip_q_breadth == 0.70 and P.cip_stop_atr == 1.0
+    root = Path(__file__).resolve().parent.parent / "signals"
+    assert 'extra = {"q_ok": bool(b == b and b >= p.cip_q_breadth)}' in (root / "price_action_model.py").read_text()
+    assert '"cip_quality"' in (root / "price_action_board.py").read_text() and 'r.kind in ("tlrc", "cip")' in (root / "price_action_board.py").read_text()
+    assert "qualTitle(s.kind)" in HTML and "Quality tag (trendline, CIP)" in HTML

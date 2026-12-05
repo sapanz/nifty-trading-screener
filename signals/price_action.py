@@ -19,7 +19,8 @@ Fourteen kinds, all but the daily-structure ones (tlrc, cip) found on COMPLETED 
   tlrc      Trendline breakout + pause (long, the user's own rule - signals/tl_breakout.py): a stock breaks a falling daily trendline (3+ touches) on a green candle with high volume; a pause follows - a red candle or doji within 5 sessions, or a small range of 2-8 candles (no taller than 7%)
             right after it - that holds above the line; the trigger is a daily close above the pause's high, the stop just under its low, the target 3x the risk.
   cip       CIP, change in polarity (long, signals/cip.py): a daily resistance zone faced at least twice (touched and turned back) is broken by a green candle; price runs 3%+ above it, comes
-            back, and a green candle forms ON the old resistance (its low within 1.5% above the zone, it closes inside or above it); the trigger is a daily close above that candle's high, the stop just under its low, the target 3x the risk.
+            back, and a green candle forms ON the old resistance (its low within 1.5% above the zone, it closes inside or above it); the trigger is a daily close above that candle's high, the stop 1 ATR under its low, the target 3x the risk;
+            quality tag = market breadth of 70% or more (the share of stocks above their 50-session average).
   trendline     SHORT, F&O only: a rising daily trendline through at least 3 swing lows (signals/trendlines.find_break, daily settings) is broken by a red daily close.
   double / triple / hs / flag  the reversal and continuation shapes, restored at the user's request: W pattern / M pattern (double bottom / top), triple bottom / top,
             inverse head and shoulders / head and shoulders, bull flag / bear flag. Long = a daily close above the neckline (or the flag's pole top); the bearish twin
@@ -37,7 +38,7 @@ armed but not triggered yet. See signals/price_action_model.py for the outcomes 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -135,7 +136,10 @@ class Params:
     cip_buf: float = 1.5                # the candle's low gets down to the zone's top plus this % buffer ("near")
     cip_fail: float = 2.0               # a close more than this % under the zone's bottom: the breakout failed
     cip_trigger_days: int = 3           # the trigger (a daily close above the green candle's high) within this many sessions
-    cip_rr: float = 3.0                 # the target: this many times the risk (the stop is just under the candle's low)
+    cip_rr: float = 3.0                 # the target: this many times the risk
+    cip_stop_atr: float = 1.0           # the stop sits this many ATRs (14-day) under the green candle's low: a stop just under the low is inside the daily noise (69% stopped out, 45% of those had been +1R first)
+    cip_max_risk: float = 20.0          # the widest stop (% of the entry) CIP takes - the wide stop needs more room than the other kinds' 12%
+    cip_q_breadth: float = 0.70         # the quality tag: at least this share of the universe is above its own 50-session average on the trigger day (the stocks' common mood)
     tl_q_risk: float = 4.0              # the quality tag: the stop is at least this % below the entry ...
     tl_q_atr: float = 3.0               # ... the stock's average daily range (14-day ATR) is at least this % of its price ...
     tl_q_breadth: float = 0.5           # ... and at least this share of the market-cap universe is above its own short-term average (market breadth)
@@ -1023,20 +1027,24 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
     # --- CIP, change in polarity (long): a resistance zone faced 2+ times is broken, price comes back and a green candle forms on the old resistance
     cp_hit, cp_wait = cip.scan(d["o"], d["h"], d["l"], d["c"], p)
 
+    def cip_stop(t: dict, at: int) -> float:                                    # under the green candle's low by `cip_stop_atr` ATRs (the 14-day ATR as of the trigger / last close)
+        a = _features(d, at)["atr_pct"] / 100 * d["c"][at]
+        return t["lo"] - p.cip_stop_atr * (a if a == a else 0.0)
+
     def cip_item(t: dict) -> tuple[dict, str]:
         zlo, zhi = t["zone"]
         geo = {"from": day(t["touches"][0]), "to": day(t["j"]), "level": round(t["hi"], 2), "base": round(t["lo"], 2), "floor": round(zhi, 2), "band_top": round(zhi, 2), "top": round(zhi, 2),
                "zone_lo": round(zlo, 2), "zone_hi": round(zhi, 2), "break_date": day(t["b"]), "retest_date": day(t["j"]), "source": "cip", "touches": [[day(q), round(float(d["h"][q]), 2)] for q in t["touches"]]}
         why = (f"resistance zone {zlo:,.1f}-{zhi:,.1f} faced {len(t['touches'])} times (last on {dates[t['touches'][-1]].strftime('%d %b')}), broken on {dates[t['b']].strftime('%d %b')}; "
                f"price rose {(t['peak'] / zhi - 1) * 100:.0f}% and came back, and a green candle formed on the old resistance on {dates[t['j']].strftime('%d %b')} "
-               f"(low {t['lo']:,.1f}, close {d['c'][t['j']]:,.1f}) - resistance turned support")
+               f"(low {t['lo']:,.1f}, close {d['c'][t['j']]:,.1f}) - resistance turned support; stop {p.cip_stop_atr:g} ATR under its low")
         return geo, why
     for t in cp_hit:
         i = t["i"]
         w = int(wk_of[i])
         if i < 260 or w < 40:
             continue
-        pl = plan_multiple(d["c"][i], t["lo"] * (1 - buf), p.cip_rr, p)
+        pl = plan_multiple(d["c"][i], cip_stop(t, i), p.cip_rr, replace(p, max_risk_pct=p.cip_max_risk))
         if pl is None:
             continue
         geo, why = cip_item(t)
@@ -1045,7 +1053,7 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         if n - 1 < 260 or w_now < 40:
             continue
         entry = t["hi"] * (1 + buf)
-        pl = plan_multiple(entry, t["lo"] * (1 - buf), p.cip_rr, p)
+        pl = plan_multiple(entry, cip_stop(t, n - 1), p.cip_rr, replace(p, max_risk_pct=p.cip_max_risk))
         if pl is None:
             continue
         geo, why = cip_item(t)

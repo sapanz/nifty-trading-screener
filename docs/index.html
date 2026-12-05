@@ -405,7 +405,7 @@
       <label>Setup <select id="paKind" aria-label="Kind of setup"><option value="all">All</option><option value="zone">Weekly support / resistance zone</option><option value="range">Weekly range breakout</option><option value="triangle">Triangle breakout</option><option value="cup">Cup and handle</option><option value="multiyear">Multi-year breakout</option><option value="mretest">Multi-year high retest</option><option value="tlrc">Trendline breakout + pause</option><option value="cip">CIP - change in polarity</option><option value="retest">Break and retest (range / zone / trendline)</option><option value="double">W / M pattern (double bottom / top)</option><option value="hs">Head and shoulders (and inverse)</option><option value="triple">Triple bottom / top</option><option value="flag">Bull / bear flag</option><option value="trendline">Trendline breakdown (short)</option></select></label>
       <details id="paFavBox"><summary id="paFavSum">&#9733; Favorites</summary><div id="paFavList" class="favList"></div></details>
       <label title="List only the setup types you starred"><input type="checkbox" id="paFavOnly"> Favorites only</label>
-      <label>Trendline setups <select id="paQual" aria-label="All trendline setups, or only the ones that pass the quality tag"><option value="all">All</option><option value="q">Quality only</option></select></label>
+      <label>Quality tag (trendline, CIP) <select id="paQual" aria-label="All trendline and CIP setups, or only the ones that pass the quality tag"><option value="all">All</option><option value="q">Quality only</option></select></label>
       <label class="histOnly" hidden>Trendline exit <select id="paExit" aria-label="How the trendline setups are exited in this list"><option value="target">Target (3 x the risk)</option><option value="trail">Trail under the 20-session low</option></select></label>
       <label>Direction <select id="paSide" aria-label="Long or short setups"><option value="all">Long and short</option><option value="long">Long only</option><option value="short">Short only (F&amp;O)</option></select></label>
       <label><input type="checkbox" id="paCf"> Zone + trendline only</label>
@@ -2400,6 +2400,7 @@
   function paPx(v) { return v.toLocaleString("en-IN", { maximumFractionDigits: v >= 1000 ? 1 : 2 }); }
   function paStatusText(s) { return s.status === "pending" ? "Waiting - close " + (s.side === "short" ? "below " : "above ") + paPx(s.geo.level) : s.age === 0 ? "Triggered today" : "Triggered " + s.age + (s.age === 1 ? " session ago" : " sessions ago"); }
   /* Favorite setup types: starred in the box next to the Setup filter; "Favorites only" keeps just those types in the list, in the backtest and when stepping through charts */
+  function qualTitle(kind) { return kind === "cip" ? "Passes the quality tag: the market is healthy (most stocks are above their short-term average)" : "Passes the quality tag: a stop at least 4% away, a stock that moves at least 3% a day and a strong market"; }
   function renderFavs() {
     var box = $("paFavList"), n = 0; box.textContent = "";
     Array.prototype.forEach.call($("paKind").options, function (o) {
@@ -2416,7 +2417,7 @@
     var d = state.setups; if (!d) return [];
     var minRR = parseFloat(state.paMinRR), maxRisk = state.paMaxRisk === "any" ? Infinity : parseFloat(state.paMaxRisk), q = state.paQ.trim().toUpperCase();
     var rows = d.setups.filter(function (s) {
-      return PA_KINDS.indexOf(s.kind) >= 0 && (state.paSide === "all" || (s.side || "long") === state.paSide) && (!state.paCf || s.cf) && (!state.paFo || s.fo) && (state.paKind === "all" || s.kind === state.paKind) && (!state.paFavOnly || state.paFavs[s.kind]) && (state.paQual === "all" || s.kind !== "tlrc" || (s.quality && s.quality.ok)) && (state.paStatus === "all" || s.status === state.paStatus) && s.rr >= minRR && s.risk_pct <= maxRisk
+      return PA_KINDS.indexOf(s.kind) >= 0 && (state.paSide === "all" || (s.side || "long") === state.paSide) && (!state.paCf || s.cf) && (!state.paFo || s.fo) && (state.paKind === "all" || s.kind === state.paKind) && (!state.paFavOnly || state.paFavs[s.kind]) && (state.paQual === "all" || (s.kind !== "tlrc" && s.kind !== "cip") || (s.quality && s.quality.ok)) && (state.paStatus === "all" || s.status === state.paStatus) && s.rr >= minRR && s.risk_pct <= maxRisk
         && (!q || s.symbol.indexOf(q) >= 0);
     });
     var vv = function (s) { return s.vol === null || s.vol === undefined ? -1 : s.vol; };
@@ -2445,7 +2446,7 @@
       var td = function (text, c) { return el("td", c ? { "class": c } : null, text); };
       tr.appendChild(td(String(i + 1), "mute"));
       var sym = el("td", { "class": "sym l" }, s.symbol); if (s.fo) sym.appendChild(el("span", { "class": "fo" }, "F&O")); tr.appendChild(sym);
-      var setup = el("td", { "class": "setup" }); setup.appendChild(el("b", null, s.name)); if (s.quality && (s.quality.ok === true || s.quality === true)) setup.appendChild(el("span", { "class": "fo", style: "background:var(--up-bg);color:var(--up)", title: "Passes the quality tag: a stop at least 4% away, a stock that moves at least 3% a day and a strong market" }, "QUALITY")); if (s.more && s.more.length) setup.appendChild(el("span", { "class": "fo", title: "Also on this stock: " + s.more.join(" · ") }, "+" + s.more.length + " more")); if (s.cf) setup.appendChild(el("span", { "class": "fo", title: "Trendline confluence" }, "+ TRENDLINE")); setup.appendChild(el("span", { "class": "fo", style: s.side === "short" ? "background:var(--down-bg);color:var(--down)" : "background:var(--up-bg);color:var(--up)" }, s.side === "short" ? "SHORT" : "LONG")); setup.appendChild(el("div", null, s.reason)); tr.appendChild(setup);
+      var setup = el("td", { "class": "setup" }); setup.appendChild(el("b", null, s.name)); if (s.quality && (s.quality.ok === true || s.quality === true)) setup.appendChild(el("span", { "class": "fo", style: "background:var(--up-bg);color:var(--up)", title: qualTitle(s.kind) }, "QUALITY")); if (s.more && s.more.length) setup.appendChild(el("span", { "class": "fo", title: "Also on this stock: " + s.more.join(" · ") }, "+" + s.more.length + " more")); if (s.cf) setup.appendChild(el("span", { "class": "fo", title: "Trendline confluence" }, "+ TRENDLINE")); setup.appendChild(el("span", { "class": "fo", style: s.side === "short" ? "background:var(--down-bg);color:var(--down)" : "background:var(--up-bg);color:var(--up)" }, s.side === "short" ? "SHORT" : "LONG")); setup.appendChild(el("div", null, s.reason)); tr.appendChild(setup);
       tr.appendChild(td(paStatusText(s), "l"));
       tr.appendChild(td(paPx(s.entry))); tr.appendChild(td(paPx(s.stop))); tr.appendChild(s.trail ? el("td", { title: "No fixed target. The reward shown is the measured move, for reference." }, "30-wk avg") : td(paPx(s.target) + (s.target_kind === "measured" ? " *" : "")));
       tr.appendChild(td("-" + s.risk_pct.toFixed(1) + "%", "down")); tr.appendChild(td("+" + s.reward_pct.toFixed(1) + "%", "up"));
@@ -2501,7 +2502,7 @@
       c.R = r.R_trail; c.out = r.out_trail; c.bars = r.bars_trail; c.exit = r.exit_trail; c.exit_date = r.exit_date_trail; c.exitMode = "trail"; return c;
     });
     rows = rows.filter(function (r) {
-      return PA_KINDS.indexOf(r.kind) >= 0 && (state.paSide === "all" || (r.side || "long") === state.paSide) && (!state.paCf || r.cf) && (!state.paFo || r.fo) && (state.paKind === "all" || r.kind === state.paKind) && (!state.paFavOnly || state.paFavs[r.kind]) && (state.paQual === "all" || r.kind !== "tlrc" || r.quality) && r.rr >= minRR && r.risk_pct <= maxRisk
+      return PA_KINDS.indexOf(r.kind) >= 0 && (state.paSide === "all" || (r.side || "long") === state.paSide) && (!state.paCf || r.cf) && (!state.paFo || r.fo) && (state.paKind === "all" || r.kind === state.paKind) && (!state.paFavOnly || state.paFavs[r.kind]) && (state.paQual === "all" || (r.kind !== "tlrc" && r.kind !== "cip") || r.quality) && r.rr >= minRR && r.risk_pct <= maxRisk
         && (!q || r.symbol.indexOf(q) >= 0) && (res === "all" || (res === "win" ? r.out !== "open" && r.R > 0 : res === "loss" ? r.out !== "open" && r.R <= 0 : r.out === res));
     });
     var key = { "new": function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }, old: function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; },
@@ -2531,7 +2532,7 @@
       tr.appendChild(td(String(i + 1), "mute"));
       tr.appendChild(td(shortDate(r.date) + " " + r.date.slice(0, 4), "l"));
       var sym = el("td", { "class": "sym l" }, r.symbol); if (r.fo) sym.appendChild(el("span", { "class": "fo" }, "F&O")); tr.appendChild(sym);
-      var setup = el("td", { "class": "setup" }); setup.appendChild(el("b", null, r.name)); if (r.quality && (r.quality.ok === true || r.quality === true)) setup.appendChild(el("span", { "class": "fo", style: "background:var(--up-bg);color:var(--up)", title: "Passes the quality tag: a stop at least 4% away, a stock that moves at least 3% a day and a strong market" }, "QUALITY")); if (r.cf) setup.appendChild(el("span", { "class": "fo", title: "Trendline confluence" }, "+ TRENDLINE")); setup.appendChild(el("span", { "class": "fo", style: r.side === "short" ? "background:var(--down-bg);color:var(--down)" : "background:var(--up-bg);color:var(--up)" }, r.side === "short" ? "SHORT" : "LONG")); setup.appendChild(el("div", null, r.reason)); tr.appendChild(setup);
+      var setup = el("td", { "class": "setup" }); setup.appendChild(el("b", null, r.name)); if (r.quality && (r.quality.ok === true || r.quality === true)) setup.appendChild(el("span", { "class": "fo", style: "background:var(--up-bg);color:var(--up)", title: qualTitle(r.kind) }, "QUALITY")); if (r.cf) setup.appendChild(el("span", { "class": "fo", title: "Trendline confluence" }, "+ TRENDLINE")); setup.appendChild(el("span", { "class": "fo", style: r.side === "short" ? "background:var(--down-bg);color:var(--down)" : "background:var(--up-bg);color:var(--up)" }, r.side === "short" ? "SHORT" : "LONG")); setup.appendChild(el("div", null, r.reason)); tr.appendChild(setup);
       tr.appendChild(td(paPx(r.entry))); tr.appendChild(td(paPx(r.stop))); tr.appendChild(r.exitMode === "trail" ? el("td", { title: "No fixed target: the stop trails under the lowest low of the last 20 sessions" }, "Trail") : r.trend ? el("td", { title: "No fixed target" }, "30-wk avg") : td(paPx(r.target) + (r.target_kind === "measured" ? " *" : "")));
       tr.appendChild(td("-" + r.risk_pct.toFixed(1) + "%", "down")); tr.appendChild(td(r.exitMode === "trail" ? "-" : r.rr.toFixed(1) + " : 1"));
       tr.appendChild(el("td", { "class": r.out === "open" ? "mute" : r.R > 0 ? "up" : "down", style: "font-weight:700" }, (r.R > 0 ? "+" : "") + r.R.toFixed(2) + "R"));
@@ -2655,11 +2656,13 @@
     if (s.above200 !== null) chip(s.above200 !== short ? "Stock trend with the trade" : "Stock trend against the trade", s.above200 !== short ? "for" : "against");
     if (s.mom !== null) chip("Momentum rank " + s.mom + " of 100", (short ? s.mom <= 30 : s.mom >= 70) ? "for" : (short ? s.mom >= 70 : s.mom <= 30) ? "against" : "");
     if (short) chip("Short: needs the futures contract");
-    if (s.record) chip((s.quality ? (s.quality.ok ? "Quality setups' record: " : "Other trendline setups' record: ") : "This type's record: ") + (s.record.avg_r > 0 ? "+" : "") + s.record.avg_r.toFixed(2) + "R a trade over " + s.record.n, s.record.avg_r > 0.02 ? "for" : s.record.avg_r < -0.02 ? "against" : "");
+    if (s.record) chip((s.quality ? (s.quality.ok ? "Quality setups' record: " : s.kind === "cip" ? "Other CIP setups' record: " : "Other trendline setups' record: ") : "This type's record: ") + (s.record.avg_r > 0 ? "+" : "") + s.record.avg_r.toFixed(2) + "R a trade over " + s.record.n, s.record.avg_r > 0.02 ? "for" : s.record.avg_r < -0.02 ? "against" : "");
     if (s.quality) {
       var tq = (state.setups && state.setups.tl_quality) || { risk: 4, atr: 3, breadth: 0.5 }, bad = [];
-      if (!s.quality.risk) bad.push("the stop is under " + tq.risk + "% away"); if (!s.quality.atr) bad.push("the stock moves less than " + tq.atr + "% a day"); if (!s.quality.breadth) bad.push("the market is weak (under " + Math.round(tq.breadth * 100) + "% of stocks above their short-term average)");
-      var qm = state.setups && state.setups.model && (state.setups.model.by_kind || []).filter(function (k) { return k.kind === "tlrc"; })[0], qg = qm && qm.quality && qm.quality[s.quality.ok ? "pass" : "rest"], q24 = qg && qg.from2024;
+      var cq = (state.setups && state.setups.cip_quality) || { breadth: 0.7 };
+      if (s.kind === "cip") { if (!s.quality.breadth) bad.push("the market is not healthy enough (under " + Math.round(cq.breadth * 100) + "% of stocks above their short-term average)"); }
+      else { if (!s.quality.risk) bad.push("the stop is under " + tq.risk + "% away"); if (!s.quality.atr) bad.push("the stock moves less than " + tq.atr + "% a day"); if (!s.quality.breadth) bad.push("the market is weak (under " + Math.round(tq.breadth * 100) + "% of stocks above their short-term average)"); }
+      var qm = state.setups && state.setups.model && (state.setups.model.by_kind || []).filter(function (k) { return k.kind === s.kind; })[0], qg = qm && qm.quality && qm.quality[s.quality.ok ? "pass" : "rest"], q24 = qg && qg.from2024;
       chip(s.quality.ok ? "Quality tag: passed" : "Quality tag: not passed - " + bad.join("; "), s.quality.ok ? "for" : "against");
       if (q24 && q24.n) chip("Since 2024 (held out when the tag was chosen): " + (q24.avg_r > 0 ? "+" : "") + q24.avg_r.toFixed(2) + "R a trade over " + q24.n + " " + (s.quality.ok ? "quality" : "other") + " setups", q24.avg_r > 0.02 ? "for" : q24.avg_r < -0.02 ? "against" : "");
     }

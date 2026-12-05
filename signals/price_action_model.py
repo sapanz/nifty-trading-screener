@@ -11,6 +11,8 @@ to the probability as a tag instead.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 
@@ -172,7 +174,7 @@ def collect(frames: dict[str, pd.DataFrame], ctx: dict | None = None, p: pa.Para
         o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
         flags = trend_exit_flags(dates, c) if any(t["kind"] in TREND_KINDS for t in triggers) else None
         for t in triggers:
-            res = outcome(o, h, l, c, t["i"], t["stop"], t["target"], p, t.get("side", "long"))
+            res = outcome(o, h, l, c, t["i"], t["stop"], t["target"], replace(p, max_risk_pct=p.cip_max_risk) if t["kind"] == "cip" else p, t.get("side", "long"))
             if res is None:
                 continue
             # the trade as it is taken: a target for most kinds (same as the fixed-target view the probability is fitted on), the trend exit for the others
@@ -185,6 +187,9 @@ def collect(frames: dict[str, pd.DataFrame], ctx: dict | None = None, p: pa.Para
                 tx = outcome_trail(o, h, l, c, t["i"], t["stop"], p.tl_trail, p.tl_trail_hold)
                 if tx:
                     extra.update(tx, x_exit_date=dates[tx["x_exit_i"]])
+            if t["kind"] == "cip":                                                       # CIP's quality tag: a healthy market (breadth at or above `cip_q_breadth`) on the trigger day
+                b = _row(symbol, t, dates[t["i"]], ctx)["breadth"]
+                extra = {"q_ok": bool(b == b and b >= p.cip_q_breadth)}
             rows.append({**_row(symbol, t, dates[t["i"]], ctx), **res, **tr, **extra, "exit_date": dates[res["exit_i"]], "entry_date": dates[res["entry_i"]], "t_exit_date": dates[tr["t_exit_i"]],
                          "stop": t["stop"], "target": t["target"], "why": t["reason"], "geo": t["geo"]})          # the plan and the reason, for the backtest view
     return pd.DataFrame(rows), scans
