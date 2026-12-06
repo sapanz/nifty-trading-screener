@@ -154,14 +154,14 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
     wd = wk.index
     wsma = pd.Series(wC).rolling(cfg["n"]).mean().to_numpy()
     for w in range(40, len(wC)):
-        if np.isnan(wsma[w - 1]) or np.isnan(wsma[w - 8]):
+        if np.isnan(wsma[w - 1]) or np.isnan(wsma[w - 8]) or np.isnan(wsma[w - 4]):
             continue
         if long:
-            if not (wC[w] > wO[w] and wC[w] > wsma[w] and wC[w - 1] <= wsma[w - 1]):
+            if not (wC[w] > wO[w] and wC[w] > wsma[w] and wC[w - 1] <= wsma[w - 1] and wsma[w] > wsma[w - 4]):          # the average must be rising: above where it was 4 weeks ago
                 continue
             entry, stop = float(wH[w]), float(min(wL[w], wL[w - 1]) * (1 - STOP_BUFFER))                  # the lower of this candle's low and the previous week's low
         else:
-            if not (wC[w] < wO[w] and wC[w] < wsma[w] and wC[w - 1] >= wsma[w - 1]):
+            if not (wC[w] < wO[w] and wC[w] < wsma[w] and wC[w - 1] >= wsma[w - 1] and wsma[w] < wsma[w - 4]):          # the mirror: the average must be falling
                 continue
             entry, stop = float(wL[w]), float(max(wH[w], wH[w - 1]) * (1 + STOP_BUFFER))                  # the higher of this candle's high and the previous week's high
         if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:
@@ -386,8 +386,8 @@ def reason(r: dict, cfg: dict) -> str:
     vol = "" if r["vr"] is None else f"; volume {r['vr']:.1f}x its {'20-week' if weekly else '20-day'} average"
     if long:
         stop = f"stop {r['stop']:,.1f} under the lower of its low and the previous week's low" if weekly else f"stop {r['stop']:,.1f} at its low"
-        return (f"green {tf} candle closed above the {cfg['name']} ({r['sma']:,.1f}) after a close under it; buy above its high {r['entry']:,.1f}, {stop}; no target - hold until a red {cand} "
+        return (f"green {tf} candle closed above the {'rising ' if weekly else ''}{cfg['name']} ({r['sma']:,.1f}) after a close under it; buy above its high {r['entry']:,.1f}, {stop}; no target - hold until a red {cand} "
                 f"closes under the average and the next {unit} trades under that candle's low{vol}")
     stop = f"stop {r['stop']:,.1f} over the higher of its high and the previous week's high" if weekly else f"stop {r['stop']:,.1f} at its high"
-    return (f"red {tf} candle closed under the {cfg['name']} ({r['sma']:,.1f}) after a close over it; sell below its low {r['entry']:,.1f}, {stop}; no target - hold until a green {cand} "
+    return (f"red {tf} candle closed under the {'falling ' if weekly else ''}{cfg['name']} ({r['sma']:,.1f}) after a close over it; sell below its low {r['entry']:,.1f}, {stop}; no target - hold until a green {cand} "
             f"closes over the average and the next {unit} trades over that candle's high{vol}")

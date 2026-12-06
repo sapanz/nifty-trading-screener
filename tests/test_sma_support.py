@@ -259,6 +259,27 @@ def test_a_green_weekly_close_over_the_30_week_average_after_a_close_under_it_is
     assert not [x for x in ss.signals(df, "W", None, "long") if x["date"] == wk.index[w + 1]]      # the next week is already above the average: no second signal
 
 
+def test_the_weekly_crossover_needs_the_average_rising_for_a_long_and_falling_for_a_short():
+    df, w, _ = _weekly_world("long")
+    wk, sigs = _wk_signal(df, "long", w)
+    wsma = wk["close"].rolling(30).mean().to_numpy()
+    assert sigs and wsma[w] > wsma[w - 4]
+    assert "rising" in ss.reason({**sigs[0], "side": "long"}, ss.TF["W"])
+    for climb in (34, 40, 55, 90):                                                      # whatever the history, every weekly long signal sits on a rising average and every short on a falling one
+        for side in ("long", "short"):
+            d_, _, _ = _weekly_world(side, climb=climb)
+            wk_ = ss.weekly_bars(d_.set_axis(pd.DatetimeIndex(d_.index).normalize()))
+            sm = wk_["close"].rolling(30).mean()
+            for sg in ss.signals(d_, "W", None, side):
+                k = list(wk_.index).index(sg["date"])
+                assert (sm.iloc[k] > sm.iloc[k - 4]) if side == "long" else (sm.iloc[k] < sm.iloc[k - 4])
+    sdf, sw, _ = _weekly_world("short")
+    swk, ssg = _wk_signal(sdf, "short", sw)
+    sws = swk["close"].rolling(30).mean().to_numpy()
+    assert ssg and sws[sw] < sws[sw - 4] and "falling" in ss.reason({**ssg[0], "side": "short"}, ss.TF["W"])
+    assert not [x for x in ss.signals(sdf, "W", None, "long") if x["date"] == swk.index[sw]]
+
+
 def test_the_weekly_long_is_sold_after_a_red_weekly_close_under_the_average_when_the_next_week_breaks_its_low():
     df, w, _ = _weekly_world("long")
     wk, sigs = _wk_signal(df, "long", w)
