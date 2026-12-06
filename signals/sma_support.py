@@ -463,7 +463,8 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                         "target": None if r["target"] is None else round(r["target"], 2), "target_kind": r["target_kind"], "trail": r["target_kind"] == "trail", "risk_pct": round(r["risk_pct"], 2),
                         "reward_pct": None if r["reward_pct"] is None else round(r["reward_pct"], 2), "rr": None if r["rr"] is None else round(r["rr"], 2),
                         "breadth": breadth_at(breadth if tf == "W" else breadth_d, r["date"]), "exit_watch": None if r.get("exit_watch") is None else round(r["exit_watch"], 2),
-                        "quality": bool(tf == "D" and side == "long" and crossover_quality(breadth_at(breadth_d, r["date"]), _val(mvol, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"]))),
+                        "quality": bool(side == "long" and (crossover_quality(breadth_at(breadth_d, r["date"]), _val(mvol, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])) if tf == "D"
+                                                            else weekly_quality(breadth_at(breadth, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])))),
                         "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags, "trend": trend_rank(r, tables) if tf == "D" and side == "long" and tables else None, "w30up": r.get("w30up") if tf == "D" else None,
                         "reason": reason(r, cfg),
                         "candles": {"d": [d.strftime("%Y-%m-%d") for d in pd.DatetimeIndex(bars.index).normalize()], "c": [[round(float(x), 2) for x in row] for row in bars[["open", "high", "low", "close"]].to_numpy()],
@@ -489,6 +490,13 @@ def turnover_rank(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Each stock's turnover rank by session: 0-1, 1 = the most traded of `frames` (60-session median of price x volume), 0 = the least traded - the size proxy (the cap data is not in the price files)."""
     t = pd.DataFrame({s: (df["close"] * df["volume"]).set_axis(pd.DatetimeIndex(df.index).normalize()).rolling(60).median() for s, df in frames.items() if "volume" in df}).sort_index()
     return t.rank(axis=1, pct=True)
+
+
+def weekly_quality(breadth_pct: float | None, liq: float | None) -> bool:
+    """The weekly list's quality tag: the weekly market breadth is at least GATE_BREADTH % AND the stock is from the less traded CROSS_LIQ of the universe (mid / small caps).
+    Research (Dec 2026): 347 such setups, +6.9% a trade, 2024-26 +2.5% (PF 1.69), against about 0% for the untagged ones in 2024-26."""
+    ok = lambda x: x is not None and not (isinstance(x, float) and np.isnan(x))                       # noqa: E731
+    return bool(ok(breadth_pct) and breadth_pct >= GATE_BREADTH and ok(liq) and liq <= CROSS_LIQ)
 
 
 def crossover_quality(breadth_pct: float | None, vol: float | None, liq: float | None) -> bool:
@@ -534,7 +542,8 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                                  0 if sig["target"] is None else round(sig["target"], 2), day(dates[tr["exit_i"]]), round(tr["exit"], 2), HIST_OUT.index(tr["reason"]), round(pct, 2), round(r, 2),
                                  round(sig["vr"], 2), int(bool(sig["sector_ok"])), trend_rank(sig, tables) if tf == "D" and side == "long" and tables else -1, round(sig["slope"], 2),
                                  -1 if sig.get("w30up") is None else sig["w30up"], -1 if breadth_at(breadth if tf == "W" else breadth_d, sig["date"]) is None else int(round(breadth_at(breadth if tf == "W" else breadth_d, sig["date"]))),
-                                 int(tf == "D" and side == "long" and crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])))])
+                                 int(side == "long" and (crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])) if tf == "D"
+                                                         else weekly_quality(breadth_at(breadth, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"]))))])
         if mine:
             symbols.append(symbol)
             rows += [[len(symbols) - 1] + m[1:] for m in mine]

@@ -317,7 +317,7 @@
       <label>Timeframe <select id="smaTf" aria-label="Daily or weekly"><option value="D">Daily average</option><option value="W">Weekly average</option></select></label>
       <label><span id="smaSecLbl">Sector support</span> <select id="smaSec" aria-label="Sector support"><option value="on">Required</option><option value="off">Off</option></select></label>
       <label>Volume vs 20-avg <select id="smaVol" aria-label="Volume support"><option value="auto">Default (daily off, weekly 1.2x)</option><option value="any">Off</option><option value="1">at least 1.0x</option><option value="1.2">at least 1.2x</option><option value="1.5">at least 1.5x</option><option value="2">at least 2x</option></select></label>
-      <label id="smaQualLbl" hidden title="The market is strong or restless and the stock is on the mid- or small-cap side (among the less traded)"><input type="checkbox" id="smaQual"> Quality setups only</label>
+      <label id="smaQualLbl" hidden title="A strong market (restless or broad for the daily list, broad for the weekly list) and a stock on the mid- or small-cap side (among the less traded)"><input type="checkbox" id="smaQual"> Quality setups only</label>
       <label id="smaBrLbl" hidden>Market breadth <select id="smaBr" aria-label="Share of stocks above their own average, for the bullish lists"><option value="any">Any</option><option value="50">At least 50% of stocks above their average</option><option value="60">At least 60%</option><option value="70">At least 70%</option></select></label>
       <label id="smaTrendLbl">Trend <select id="smaTrend" aria-label="Trend strength"><option value="any">Any</option><option value="clear">Clear uptrend only (top fifth)</option></select></label>
       <label id="smaW30Lbl">Weekly trend <select id="smaW30" aria-label="Weekly average rising"><option value="any">Any</option><option value="up">Weekly average rising only</option></select></label>
@@ -1553,7 +1553,7 @@
   /* ---------- bullish SMA support: a green candle on a clearly rising daily / weekly average in a supported sector; buy above its high, stop below its low.
      The rules and the numbers behind them are signals/sma_support.py and scripts/backtest_sma_support.py; sma_support.json comes from the price action build ---------- */
   function smaWeeklyLong() { return state.smaSide === "long"; }                  // both bullish lists (the daily crossover and the weekly strategy) have no sector test and no target: they trail
-  function smaQualOn() { return state.smaQual && state.smaSide === "long" && state.smaTf === "D"; }                  // the crossover's quality tag
+  function smaQualOn() { return state.smaQual && state.smaSide === "long"; }                  // the quality tag of both bullish lists
   function smaBrMin() { return state.smaSide === "long" && state.smaBr !== "any" ? parseFloat(state.smaBr) : 0; }   // the manual market-breadth filter (percent of stocks above their own average): both bullish lists
   function smaRowsList() {
     var d = state.sma; if (!d) return [];
@@ -1873,7 +1873,7 @@
     var histView = state.smaView === "hist";
     $("smaViewLive").setAttribute("aria-pressed", String(!histView)); $("smaViewHist").setAttribute("aria-pressed", String(histView));
     Array.prototype.forEach.call(sec.querySelectorAll(".smaHist"), function (n) { n.hidden = !histView; }); Array.prototype.forEach.call(sec.querySelectorAll(".smaLive"), function (n) { n.hidden = histView; });
-    ["smaSide", "smaTf", "smaSec", "smaVol", "smaBr", "smaTrend", "smaW30", "smaSort", "smaYear", "smaResult", "smaShow", "smaHSort"].forEach(function (k) { if ($(k)) $(k).value = state[k]; }); $("smaBrLbl").hidden = state.smaSide !== "long"; $("smaQualLbl").hidden = !(state.smaSide === "long" && state.smaTf === "D"); $("smaQual").checked = !!state.smaQual; $("smaSec").disabled = smaWeeklyLong(); $("smaTrendLbl").hidden = !(state.smaTf === "D" && state.smaSide === "long"); $("smaW30Lbl").hidden = !(state.smaTf === "D" && state.smaSide === "long"); $("smaFo").checked = state.smaFo; $("smaPresetFo").setAttribute("aria-pressed", String(smaPresetOn())); $("smaPresetW").setAttribute("aria-pressed", String(smaPresetWOn()));
+    ["smaSide", "smaTf", "smaSec", "smaVol", "smaBr", "smaTrend", "smaW30", "smaSort", "smaYear", "smaResult", "smaShow", "smaHSort"].forEach(function (k) { if ($(k)) $(k).value = state[k]; }); $("smaBrLbl").hidden = state.smaSide !== "long"; $("smaQualLbl").hidden = state.smaSide !== "long"; $("smaQual").checked = !!state.smaQual; $("smaSec").disabled = smaWeeklyLong(); $("smaTrendLbl").hidden = !(state.smaTf === "D" && state.smaSide === "long"); $("smaW30Lbl").hidden = !(state.smaTf === "D" && state.smaSide === "long"); $("smaFo").checked = state.smaFo; $("smaPresetFo").setAttribute("aria-pressed", String(smaPresetOn())); $("smaPresetW").setAttribute("aria-pressed", String(smaPresetWOn()));
     if (histView) { renderSmaHist(); return; }
     var body = $("smaRows"); body.textContent = "";
     var d = state.sma, daily = state.smaTf === "D", bull = state.smaSide === "long";

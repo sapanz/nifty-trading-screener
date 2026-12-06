@@ -490,3 +490,12 @@ def test_daily_signals_carry_the_trend_measures_and_the_weekly_flag_and_the_file
     live = ss.build({"A": df, "B": df}, {"A": "Up", "B": "Up"}, {"A"}, datetime(2025, 3, 3))
     longs = [r for r in live["rows"] if r["tf"] == "D" and r["side"] == "long"]
     assert longs and all(isinstance(r["trend"], int) and 0 <= r["trend"] <= 100 for r in longs) and all(r["trend"] is None for r in live["rows"] if r["tf"] == "W")
+
+
+def test_the_weekly_quality_tag_needs_a_broad_market_and_a_mid_or_small_cap_stock():
+    q = ss.weekly_quality
+    assert q(70, 0.4) and q(85, 0.1) and not q(69, 0.2) and not q(80, 0.5) and not q(80, None) and not q(None, 0.1) and not q(float("nan"), 0.1)
+    df = _weekly_world()[0]
+    h = ss.history({"A": df, "B": df}, {}, {"A"})
+    col = {k: i for i, k in enumerate(h["cols"])}
+    assert all(r[col["q"]] in (0, 1) for r in h["rows"] if r[col["tf"]] == 1)
