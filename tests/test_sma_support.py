@@ -97,7 +97,7 @@ def test_the_target_is_the_resistance_when_it_pays_one_and_a_half_r_else_three_r
 
 def test_the_payload_and_the_page_section():
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="smaSide"', 'Bearish resistance (sell, F&amp;O)', 'r.side === "short" ? "Sell below" : "Buy above"', 'id="smaSup"', 'id="smaTf"', 'id="smaVol"', 'id="smaSec"', "function renderSmaSupport", 'liveJson("sma_support.json", "dashboard-setups")', '"smas"'):
+    for needle in ('id="smaSide"', 'Bearish resistance (sell, F&amp;O)', 'r.side === "short" ? "Sell below" : "Buy above"', 'id="smaSup"', 'id="smaTf"', 'id="smaVol"', "function renderSmaSupport", 'liveJson("sma_support.json", "dashboard-setups")', '"smas"'):
         assert needle in html, needle
     assert "sma_support.json" in (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
 
@@ -193,11 +193,11 @@ def test_the_page_has_no_trend_filters_hides_the_sector_for_the_bullish_lists_an
     page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     for gone in ('id="smaTrend"', 'id="smaW30"', "Clear uptrend", "clearOnly", "w30Only", "Steepest average", "clear_percentile", "C.sl", "C.tr", "C.wu"):
         assert gone not in page, gone
-    for needle in ('id="smaSecWrap" hidden', "smaSecTh", "if (!bull) tr.appendChild(el(\"td\", { \"class\": r.sector_ok", 'value="new">Newest signal first', 'value="risk">Smallest risk', "a.signal_date < b.signal_date ? 1",
+    for needle in ('smaSecTh', "if (!bull) tr.appendChild(el(\"td\", { \"class\": r.sector_ok", 'value="new">Newest signal first', 'value="risk">Smallest risk', "a.signal_date < b.signal_date ? 1",
                    'tr.appendChild(cell(shortDate(r.signal_date)', '"In the trade"', 'smaQual: true' ):
         assert needle in page, needle
     assert "sessions ago" not in page[page.index("function renderSmaSupport"):page.index("function renderSmaSupport") + 6000]            # the signal date replaces "triggered N sessions ago"
-    assert 'smaSec: "off", smaVol: "any"' in page and "Swing crossover (quality)" in page
+    assert 'smaSide: "long", smaTf: "D", smaVol: "any"' in page and "Swing crossover (quality)" in page
 
 
 
@@ -326,7 +326,7 @@ def test_the_payloads_carry_the_weekly_long_with_breadth_no_target_and_the_trail
 
 def test_the_page_has_the_breadth_filter_the_weekly_preset_and_ignores_the_sector_for_the_weekly_long():
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 15", "r.sector_ok || smaWeeklyLong()", "r[C.sec] === 1 || smaWeeklyLong()", "r[C.br] >= smaBrMin()",
+    for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 15", "r[C.br] >= smaBrMin()",
                    '"Sold after a weekly close under the average"', "if (r.trail) {"):
         assert needle in html, needle
 
@@ -492,3 +492,18 @@ def test_quality_only_applies_to_the_bearish_lists_too_and_they_have_none():
     from datetime import datetime
     out = ss.build({"A": df, "B": df}, {"A": "Up", "B": "Up"}, {"A", "B"}, datetime(2025, 3, 3))
     assert all(r["quality"] is False for r in out["rows"] if r["side"] == "short")                  # the tag is never set on a short
+
+
+def test_there_is_no_sector_filter_so_an_unticked_quality_box_shows_every_bearish_setup():
+    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for gone in ('id="smaSec"', 'id="smaSecWrap"', "state.smaSec", 'smaSec:', '"smaSec"'):
+        assert gone not in page, gone
+    assert "smaSecTh" in page and "if (!bull) tr.appendChild(el(\"td\", { \"class\": r.sector_ok" in page          # the sector stays as information on the bearish list
+
+
+def test_every_control_wired_in_the_sma_section_exists_and_no_listener_is_left_without_an_element():
+    import re
+    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    wired = re.search(r'\[\["smaQual", "checked"\].*?\]\]\.forEach', page, re.S).group(0)
+    pairs = re.findall(r'\["([A-Za-z0-9]+)", "(?:value|checked)"\]', wired)
+    assert len(pairs) == wired.count('", "value"]') + wired.count('", "checked"]') and all(f'id="{i}"' in page for i in pairs), pairs
