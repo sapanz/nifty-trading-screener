@@ -474,3 +474,21 @@ def test_the_weekly_quality_tag_needs_a_broad_market_and_a_mid_or_small_cap_stoc
     h = ss.history({"A": df, "B": df}, {}, {"A"})
     col = {k: i for i, k in enumerate(h["cols"])}
     assert all(r[col["q"]] in (0, 1) for r in h["rows"] if r[col["tf"]] == 1)
+
+
+def test_quality_setups_only_is_the_default_for_both_bullish_lists_and_an_old_saved_value_does_not_override_it():
+    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    assert "paFavOnly: false, smaQual: true };" in page                                           # on by default
+    assert 'if ("smaQual2" in s) state.smaQual = !!s.smaQual2;' in page and "smaQual2: state.smaQual," in page      # saved under a new key: values saved before the change are ignored
+    assert 'var SMA_PRESET_W = { smaSide: "long", smaTf: "W", smaVol: "any", smaFo: false, smaQual: true }' in page
+    assert "No quality setup right now - the market gate is off" in page
+
+
+def test_quality_only_applies_to_the_bearish_lists_too_and_they_have_none():
+    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    assert "function smaQualOn() { return !!state.smaQual; }" in page and '$("smaQualLbl").hidden = false;' in page
+    assert "The bearish lists have no quality setups" in page and "The bearish lists have no quality trades" in page
+    df, t = _cross_world(n=301, t=300)
+    from datetime import datetime
+    out = ss.build({"A": df, "B": df}, {"A": "Up", "B": "Up"}, {"A", "B"}, datetime(2025, 3, 3))
+    assert all(r["quality"] is False for r in out["rows"] if r["side"] == "short")                  # the tag is never set on a short
