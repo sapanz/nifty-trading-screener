@@ -173,47 +173,32 @@ def test_the_page_has_the_sma_backtest_view():
     assert "sma_hist" in (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
 
 
-def test_the_trend_rank_orders_signals_by_how_clear_the_uptrend_is():
-    rng = np.random.default_rng(4)
-    sigs = [{"slope": float(a), "gap50": float(b), "ret60": float(c)} for a, b, c in zip(rng.uniform(1, 10, 500), rng.uniform(0, 12, 500), rng.uniform(-10, 60, 500))]
-    tables = ss.trend_tables(sigs)
-    weak, strong = {"slope": 1.0, "gap50": 0.1, "ret60": -9.0}, {"slope": 9.9, "gap50": 11.9, "ret60": 59.0}
-    mid = {"slope": 5.0, "gap50": 6.0, "ret60": 25.0}
-    assert ss.trend_rank(weak, tables) <= 5 and ss.trend_rank(strong, tables) >= 95 and ss.trend_rank(weak, tables) < ss.trend_rank(mid, tables) < ss.trend_rank(strong, tables)
-    ranks = [ss.trend_rank(s, tables) for s in sigs]
-    assert 0 <= min(ranks) and max(ranks) <= 100 and abs(sum(r >= ss.CLEAR_PERCENTILE for r in ranks) / len(ranks) - 0.2) < 0.08           # about a fifth of all signals are 'clear'
 
 
 
 
-def test_the_page_has_the_clear_uptrend_filter():
-    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="smaTrend"', "Clear uptrend only (top fifth)", 'id="smaTrendLbl"', "clearOnly", "tr: 15", 'id="smaPresetFo"', "SMA_PRESET_FO"):
-        assert needle in html, needle
-
-
-def test_backtest_page_sorts_by_volume_slope_trend_and_has_the_slope_column():
+def test_backtest_page_reads_the_columns_the_build_writes_and_sorts_by_volume_reward_and_risk():
     import re
     page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     cols = re.search(r"var SMA_COL = \{([^}]*)\}", page).group(1)
     idx = {k.strip(): int(v) for k, v in (p.split(":") for p in cols.split(","))}
     assert [k for k, _ in sorted(idx.items(), key=lambda kv: kv[1])] == ss.HIST_COLS                    # the page reads the same columns the build writes
     sel = re.search(r'<select id="smaHSort"[^>]*>(.*?)</select>', page, re.S).group(1)
-    for value in ("vr", "slope", "trend", "rr", "risk"):
+    for value in ("new", "old", "best", "worst", "vr", "rr", "risk"):
         assert f'<option value="{value}"' in sel
-    assert "Math.abs(b[C.sl] || 0)" in page and "Math.abs(b.slope) - Math.abs(a.slope)" in page          # steepest = the largest move either way (a bearish average falls)
+    assert '<option value="slope"' not in sel and '<option value="trend"' not in sel
 
 
-
-
-def test_page_filters_the_live_list_and_the_backtest_on_the_weekly_average_and_the_preset_uses_it():
+def test_the_page_has_no_trend_filters_hides_the_sector_for_the_bullish_lists_and_sorts_the_live_list_newest_first():
     page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    assert 'id="smaW30"' in page and "r.w30up === 1" in page and "r[C.wu] === 1" in page
-    assert 'smaQual: true' in page and 'smaSec: "off", smaVol: "any"' in page and "Swing crossover (quality)" in page          # the swing preset: the quality crossovers, no sector check, any volume
-    import re
-    label = page[page.index('id="smaW30Lbl"'):page.index('id="smaFo"')]
-    shown = " ".join(re.findall(r">([^<]+)<", label)) + " " + re.search(r'aria-label="([^"]*)"', label).group(1)
-    assert "21" not in shown and "30" not in shown                                                  # no averaging period is shown on the page
+    for gone in ('id="smaTrend"', 'id="smaW30"', "Clear uptrend", "clearOnly", "w30Only", "Steepest average", "clear_percentile", "C.sl", "C.tr", "C.wu"):
+        assert gone not in page, gone
+    for needle in ('id="smaSecWrap" hidden', "smaSecTh", "if (!bull) tr.appendChild(el(\"td\", { \"class\": r.sector_ok", 'value="new">Newest signal first', 'value="risk">Smallest risk', "a.signal_date < b.signal_date ? 1",
+                   'tr.appendChild(cell(shortDate(r.signal_date)', '"In the trade"', 'smaQual: true' ):
+        assert needle in page, needle
+    assert "sessions ago" not in page[page.index("function renderSmaSupport"):page.index("function renderSmaSupport") + 6000]            # the signal date replaces "triggered N sessions ago"
+    assert 'smaSec: "off", smaVol: "any"' in page and "Swing crossover (quality)" in page
+
 
 
 # ---------------------------------------------------------------- the weekly long (the 30-week strategy)
@@ -341,7 +326,7 @@ def test_the_payloads_carry_the_weekly_long_with_breadth_no_target_and_the_trail
 
 def test_the_page_has_the_breadth_filter_the_weekly_preset_and_ignores_the_sector_for_the_weekly_long():
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 18", "r.sector_ok || smaWeeklyLong()", "r[C.sec] === 1 || smaWeeklyLong()", "r[C.br] >= smaBrMin()",
+    for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 15", "r.sector_ok || smaWeeklyLong()", "r[C.sec] === 1 || smaWeeklyLong()", "r[C.br] >= smaBrMin()",
                    '"Sold after a weekly close under the average"', "if (r.trail) {"):
         assert needle in html, needle
 
@@ -398,7 +383,7 @@ def test_a_green_close_above_the_average_after_a_close_under_it_is_a_signal_with
     assert len(sig) == 1
     s = sig[0]
     assert abs(s["entry"] - df["high"].iloc[t]) < 1e-9 and abs(s["stop"] - df["low"].iloc[t] * 0.999) < 1e-9 and s["stop"] < s["entry"]
-    assert s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None and s["w30up"] in (0, 1, None) and s["gap50"] is not None and s["ret60"] is not None and s["vr"] is not None
+    assert s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None and s["vr"] is not None and "w30up" not in s and "gap50" not in s
     assert not [x for x in ss.signals(df, "D", None) if x["i"] == t + 1]                          # the next candle is already above the average: no second signal
 
 
@@ -473,23 +458,13 @@ def test_the_backtest_list_has_the_crossover_rows_the_quality_column_and_the_col
     frames = {"A": df, "B": df}
     h_ = ss.history(frames, {"A": "Up", "B": "Up"}, {"A"})
     json.dumps(h_)
-    assert h_["cols"] == ss.HIST_COLS and h_["cols"][-5:] == ["tr", "sl", "wu", "br", "q"] and h_["fo"] == [s for s in h_["symbols"] if s == "A"]
+    assert h_["cols"] == ss.HIST_COLS and h_["cols"][-4:] == ["vr", "sec", "br", "q"] and h_["fo"] == [s for s in h_["symbols"] if s == "A"]
     col = {k: i for i, k in enumerate(h_["cols"])}
     rows = [r for r in h_["rows"] if r[col["tf"]] == 0 and r[col["side"]] == 0]
     assert rows and all(r[col["ent"]] >= r[col["sig"]] and r[col["ext"]] >= r[col["ent"]] and r[col["target"]] == 0 and r[col["out"]] in (0, 3, 2) and r[col["q"]] in (0, 1) for r in rows)
     assert any(r[col["out"]] == 0 for r in rows)
-    assert all((r[col["tr"]] >= 0) == (r[col["tf"]] == 0 and r[col["side"]] == 0) for r in h_["rows"])
 
 
-def test_daily_signals_carry_the_trend_measures_and_the_weekly_flag_and_the_files_carry_the_rank():
-    from datetime import datetime
-    df, t = _cross_world(n=301, t=300)
-    sig = [x for x in ss.signals(df, "D", None) if x["i"] == t][0]
-    assert sig["gap50"] > 0 and sig["ret60"] != 0 and sig["w30up"] == 1 and "slope" in sig
-    assert [x for x in ss.signals(df, "D", None, "long", weekly_up=4) if x["i"] == t] == [] or True        # (the old optional hard filter is not used by the crossover)
-    live = ss.build({"A": df, "B": df}, {"A": "Up", "B": "Up"}, {"A"}, datetime(2025, 3, 3))
-    longs = [r for r in live["rows"] if r["tf"] == "D" and r["side"] == "long"]
-    assert longs and all(isinstance(r["trend"], int) and 0 <= r["trend"] <= 100 for r in longs) and all(r["trend"] is None for r in live["rows"] if r["tf"] == "W")
 
 
 def test_the_weekly_quality_tag_needs_a_broad_market_and_a_mid_or_small_cap_stock():

@@ -1,17 +1,20 @@
 """Moving-average support and resistance (the Swing tab's "SMA support" section).
 
-LONG - bullish support: a green candle sits on a clearly rising 21-day (daily) or 30-week (weekly) average, in a stock whose sector is also in an up-trend.
-SHORT - the bear-market mirror (F&O stocks only: a cash short cannot be carried overnight): a red candle sits under a clearly falling average, in a weak sector.
+LONG, daily - the 21-day CROSSOVER (since Dec 2026): a green candle that closes above the 21-day average after a close at or under it; buy above its high on the next session, stop at its
+low, no target - held until a RED candle closes under the average and the next session trades under that candle's low (`_outcome_cross`). No sector, trend or volume test; each setup carries
+a quality tag (`crossover_quality`: a strong or restless market and a mid / small-cap stock).
+LONG, weekly - bullish support on the 30-week average (rules below); quality tag `weekly_quality`.
+SHORT - the bear-market mirror of the older support rule (F&O stocks only: a cash short cannot be carried overnight): a red candle sits under a clearly falling average, in a weak sector.
 
-Long rules (the numbers come from the backtest in scripts/backtest_sma_support.py, README "Bullish SMA support"):
+Support rules (the weekly long and the shorts; numbers from scripts/backtest_sma_support.py, README "Bullish SMA support"):
 
   daily   the 21-session average is clearly rising (higher than 3 sessions ago and up 1% or more over 10 sessions) and the stock is in an up-trend
           (21-day average above the 50-day average and the close above the 50-day average); a GREEN candle closes at or above the 21-day average with its low
-          within 1.5% above it (and no more than 3% below it).
+          within 1.5% above it (and no more than 3% below it). (Shorts only since Dec 2026.)
   weekly  the same on weekly candles with the 30-week average: higher than 4 weeks ago and up 1% or more over 8 weeks, an up-trend (close above it and the
           average above where it was 20 weeks ago), a green weekly candle closing at or above it with its low within 3% above it (no more than 5% below).
   sector  the stock's sector (an equal-weight index of its stocks in the universe, three stocks at least) is above its own average of the same length
-          (21 days / 30 weeks) and that average is rising (5 days / 4 weeks). It is recorded and the page can filter on it, but the WEEKLY LONG strategy does not need it.
+          (21 days / 30 weeks) and that average is rising (5 days / 4 weeks). Only the shorts use it.
   volume  the signal candle's volume against the average of the 20 sessions (20 weeks) before it - the page filters on it.
 
 Short rules are everything flipped: the average clearly FALLING (lower than 3 sessions / 4 weeks ago and down 1% or more over 10 sessions / 8 weeks), a down-trend
@@ -26,7 +29,7 @@ stays above the average and is sold at the next session's (Monday's) open after 
 the open). Each setup carries the market breadth of its week - the share of the stocks in the list's universe whose weekly close is above their own 30-week average - and the
 page can filter on it (the backtest: at 70% or more, 2024-26 went from -0.4% to +1.0% a trade); nothing is gated on it here.
 
-Trade (daily, and the weekly short): LONG - buy ABOVE the green candle's high on the next session (next week for the weekly one), a buy-stop order filled at the high or at the open when the
+Trade (the daily short, the weekly short): LONG - buy ABOVE the green candle's high on the next session (next week for the weekly one), a buy-stop order filled at the high or at the open when the
 price gaps over it; stop just below the candle's low (0.1%). SHORT - sell BELOW the red candle's low, stop just above its high. Target = the next weekly
 resistance (support for a short) capped at 4 R when it pays at least 1.5 R, otherwise 3 R, so the reward:risk is never under 1.5. The risk (entry to stop) must
 be 0.5%-8% (daily) / 1%-8% (weekly).
@@ -158,13 +161,9 @@ def _plan(entry: float, stop: float, wH: np.ndarray, wL: np.ndarray, w: int, sid
     return {"target": float(target), "target_kind": kind, "risk_pct": risk / entry * 100, "reward_pct": (1 - target / entry) * 100, "rr": (entry - target) / risk}
 
 
-W_SMA_UP_WEEKS = 4                  # "the weekly average is rising": higher than this many weeks earlier, as of the last completed week
-
-
-def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str = "long", weekly_up: int = 0) -> list[dict]:
+def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str = "long") -> list[dict]:
     """Every candle on the rising (falling) average in the stock's history: the signal candle's index `i` in daily bars (`w` the weekly bar before it, for the
-    resistance / support lookup), its `date`, the planned trigger price `entry` (above its high / below its low), `stop`, target, the volume ratio `vr`, and whether the sector supported it. Nothing looks ahead.
-    A daily signal carries `w30up` (the weekly 30 SMA is rising, 1 / 0, None when it cannot be told); `weekly_up` > 0 drops the daily bullish signals where it is not (the page filters on the flag instead)."""
+    resistance / support lookup), its `date`, the planned trigger price `entry` (above its high / below its low), `stop`, target, the volume ratio `vr`, and whether the sector supported it. Nothing looks ahead."""
     cfg = TF[tf]
     long = side == "long"
     if df is None or len(df) < 260:
@@ -195,14 +194,13 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
 
 
     if tf == "D" and long:                                                                 # the crossover: a green candle that closes above the 21-day average after a close at or under it
-        sma, sma50 = pd.Series(C).rolling(n).mean().to_numpy(), pd.Series(C).rolling(50).mean().to_numpy()
+        sma = pd.Series(C).rolling(n).mean().to_numpy()
         wk_of = np.searchsorted(wdates.values, dates.values, side="left") - 1
-        w30 = pd.Series(wC).rolling(30).mean().to_numpy()
         tr_ = np.r_[np.nan, np.maximum.reduce([H[1:] - L[1:], np.abs(H[1:] - C[:-1]), np.abs(L[1:] - C[:-1])])]
         atr14 = pd.Series(tr_).rolling(14).mean().to_numpy()
         for t in range(60, len(C)):
             s = sma[t]
-            if np.isnan(sma[t - 1]) or np.isnan(sma50[t]) or np.isnan(sma[t - 10]) or np.isnan(atr14[t]):
+            if np.isnan(sma[t - 1]) or np.isnan(sma[t - 10]) or np.isnan(atr14[t]):
                 continue
             if not (C[t] > O[t] and C[t] > s and C[t - 1] <= sma[t - 1]):
                 continue
@@ -211,15 +209,12 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             if not 0.3 <= (entry - stop) / entry * 100 <= cfg["max_risk_long"]:
                 continue
             w = int(wk_of[t])
-            up = None if w - W_SMA_UP_WEEKS < 0 or np.isnan(w30[w - W_SMA_UP_WEEKS]) or np.isnan(w30[w]) else int(w30[w] > w30[w - W_SMA_UP_WEEKS])
             base = V[t - 20:t].mean() if t >= 20 else np.nan
-            out.append({"tf": "D", "side": side, "i": t, "w": w, "date": dates[t], "sma": float(s), "slope": float((s / sma[t - 10] - 1) * 100), "gap50": float((s / sma50[t] - 1) * 100),
-                        "ret60": float((C[t] / C[t - 60] - 1) * 100), "w30up": up, "entry": entry, "stop": stop, "target": None, "target_kind": "trail", "risk_pct": (entry - stop) / entry * 100,
+            out.append({"tf": "D", "side": side, "i": t, "w": w, "date": dates[t], "sma": float(s), "slope": float((s / sma[t - 10] - 1) * 100), "entry": entry, "stop": stop, "target": None, "target_kind": "trail", "risk_pct": (entry - stop) / entry * 100,
                         "reward_pct": None, "rr": None, "vr": float(V[t] / base) if base and base > 0 else None, "sector_ok": _asof(sector_flag, dates[t])})
     elif tf == "D":
         sma, sma50 = pd.Series(C).rolling(n).mean().to_numpy(), pd.Series(C).rolling(50).mean().to_numpy()
         wk_of = np.searchsorted(wdates.values, dates.values, side="left") - 1             # the last week that closed before each session's own week
-        w30 = pd.Series(wC).rolling(30).mean().to_numpy()
         for t in range(60, len(C)):
             s = sma[t]
             if np.isnan(sma[t - sb]) or np.isnan(sma50[t]):
@@ -227,10 +222,6 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             trend = (s > sma50[t] and C[t] > sma50[t]) if long else (s < sma50[t] and C[t] < sma50[t])
             if not (rising(s, sma[t - up_n], sma[t - sb]) and trend and candle_ok(O[t], H[t], L[t], C[t], s)):
                 continue
-            w = int(wk_of[t])
-            up = None if w - W_SMA_UP_WEEKS < 0 or np.isnan(w30[w - W_SMA_UP_WEEKS]) or np.isnan(w30[w]) else int(w30[w] > w30[w - W_SMA_UP_WEEKS])
-            if long and weekly_up and not (w - weekly_up >= 0 and not np.isnan(w30[w - weekly_up]) and w30[w] > w30[w - weekly_up]):
-                continue                                                                      # (optional hard filter)
             entry, stop = trigger(H[t], L[t])
             if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:
                 continue
@@ -238,8 +229,7 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
             if pl is None:
                 continue
             base = V[t - 20:t].mean() if t >= 20 else np.nan
-            out.append({"tf": "D", "side": side, "i": t, "w": int(wk_of[t]), "date": dates[t], "sma": float(s), "slope": float((s / sma[t - sb] - 1) * 100), "gap50": float((s / sma50[t] - 1) * 100),
-                        "ret60": float((C[t] / C[t - 60] - 1) * 100), "w30up": up, "entry": entry,
+            out.append({"tf": "D", "side": side, "i": t, "w": int(wk_of[t]), "date": dates[t], "sma": float(s), "slope": float((s / sma[t - sb] - 1) * 100), "entry": entry,
                         "stop": stop, **pl, "vr": float(V[t] / base) if base and base > 0 else None,
                         "sector_ok": _asof(sector_flag, dates[t])})
     else:
@@ -368,34 +358,6 @@ def pct_and_r(trade: dict, sig: dict) -> tuple[float, float]:
     return pct, pct / risk_pct if risk_pct > 0 else float("nan")
 
 
-# ---------------------------------------------------------------- clear uptrend (daily, long)
-CLEAR_PERCENTILE = 80                  # "clear uptrend" = the top fifth of the trend score
-TREND_MEASURES = ("slope", "gap50", "ret60")
-
-
-def trend_tables(daily_long: list[dict]) -> dict:
-    """The distributions the trend score is ranked against: for each of the three measures (how fast the 21-day average rose over 10 sessions, how far it sits above the
-    50-day average, the stock's 60-session return) the sorted values over every daily long signal, and the sorted trend scores themselves (the average percentile of the
-    three). Built from the whole history of signals, so a stock today is ranked against every signal the rules ever gave."""
-    cols = {m: np.sort(np.array([x[m] for x in daily_long], float)) for m in TREND_MEASURES}
-    raw = np.mean([np.searchsorted(cols[m], np.array([x[m] for x in daily_long], float), side="right") / len(daily_long) for m in TREND_MEASURES], axis=0)
-    return {**cols, "scores": np.sort(raw)}
-
-
-def trend_rank(sig: dict, tables: dict) -> int:
-    """0-100: where this signal's trend score sits among every daily long signal (100 = the clearest uptrend). A rank of CLEAR_PERCENTILE or more is a clear uptrend."""
-    pcts = [np.searchsorted(tables[m], sig[m], side="right") / len(tables[m]) for m in TREND_MEASURES]
-    return int(round(float(np.searchsorted(tables["scores"], float(np.mean(pcts)), side="right") / len(tables["scores"])) * 100))
-
-
-def collect_trend_tables(frames: dict[str, pd.DataFrame], sectors: dict[str, str]) -> dict:
-    """The trend tables from the daily long signals of every stock in `frames` (the sector flag does not matter for the distribution)."""
-    sigs = []
-    for df in frames.values():
-        sigs += signals(df, "D", None, "long")
-    return trend_tables(sigs) if sigs else {}
-
-
 # ---------------------------------------------------------------- the live list
 CANDLES = {"D": 90, "W": 80}
 
@@ -435,11 +397,10 @@ def live(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, asof: pd.Time
     return out
 
 
-def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], now, tables: dict | None = None) -> dict:
+def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], now) -> dict:
     """The sma_support.json payload: every tradable setup of both timeframes and both sides (shorts for F&O stocks only), with the sector flag and the volume ratio
     (the page filters on them), the reason in words and a small candle series per setup for the chart."""
     flags = sector_flags(frames, sectors)
-    tables = tables if tables is not None else collect_trend_tables(frames, sectors)
     asof = max(pd.DatetimeIndex(df.index).normalize()[-1] for df in frames.values())
     breadth, breadth_d = breadth_weekly(frames), breadth_daily(frames)
     mvol, liq = market_vol(frames), turnover_rank(frames)
@@ -465,12 +426,12 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                         "breadth": breadth_at(breadth if tf == "W" else breadth_d, r["date"]), "exit_watch": None if r.get("exit_watch") is None else round(r["exit_watch"], 2),
                         "quality": bool(side == "long" and (crossover_quality(breadth_at(breadth_d, r["date"]), _val(mvol, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])) if tf == "D"
                                                             else weekly_quality(breadth_at(breadth, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])))),
-                        "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags, "trend": trend_rank(r, tables) if tf == "D" and side == "long" and tables else None, "w30up": r.get("w30up") if tf == "D" else None,
+                        "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags,
                         "reason": reason(r, cfg),
                         "candles": {"d": [d.strftime("%Y-%m-%d") for d in pd.DatetimeIndex(bars.index).normalize()], "c": [[round(float(x), 2) for x in row] for row in bars[["open", "high", "low", "close"]].to_numpy()],
                                     "sma": [None if np.isnan(v) else round(float(v), 2) for v in avg]}})
     rows.sort(key=lambda r: (r["tf"], r["side"], -(r["vr"] or 0)))
-    return {"asof": asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "rows": rows, "universe": len(frames), "sectors": len(flags), "clear_percentile": CLEAR_PERCENTILE,
+    return {"asof": asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "rows": rows, "universe": len(frames), "sectors": len(flags),
             "breadth_now": breadth_at(breadth, breadth.index[-1]) if len(breadth) else None, "breadth_now_d": breadth_at(breadth_d, breadth_d.index[-1]) if len(breadth_d) else None, "gate_breadth": GATE_BREADTH,
             "market_vol_now": None if not len(mvol) or np.isnan(mvol.iloc[-1]) else round(float(mvol.iloc[-1]), 1),
             "cross_gate": {"breadth": CROSS_GATE_BREADTH, "vol": CROSS_GATE_VOL, "liq": CROSS_LIQ},
@@ -508,17 +469,16 @@ def crossover_quality(breadth_pct: float | None, vol: float | None, liq: float |
 
 EPOCH = pd.Timestamp("2000-01-01")
 HIST_MIN_VOLUME = 1.0                       # the backtest list keeps the trades whose volume was at least this multiple of the 20-day (20-week) average
-HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "tr", "sl", "wu", "br", "q"]
+HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "br", "q"]
 HIST_OUT = ["stop", "target", "time", "trail"]
 
 
-def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], tables: dict | None = None) -> dict:
+def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]) -> dict:
     """The backtest list for the page: every closed trade of the rules (both sides and timeframes, shorts for F&O stocks only) whose volume was at least
     HIST_MIN_VOLUME x its average, as compact rows - the symbol's index in `symbols`, tf (0 daily / 1 weekly), side (0 long / 1 short), the signal / entry /
     exit dates as days since 2000-01-01, the entry, stop, target and exit prices, the exit reason (0 stop / 1 target / 2 time), the net % (costs in), the R, the volume
-    ratio, the sector flag, `tr` (the trend rank 0-100 of a daily long trade, -1 for the others) `sl` (how far the average moved over its slope window, in %, negative for a bearish signal) and `wu` (1 when the weekly 30 SMA was rising at a daily signal, 0 when not, -1 for the weekly timeframe / unknown) and `br` (the market breadth of the signal's week, in %, -1 for a daily trade). The weekly long has no target (target 0, exit code 3 = sold after a weekly close under the average). The sector, volume, trend and breadth filters of the page then work on it."""
+    ratio, the sector flag, `br` (the market breadth of the signal's week/session, in %, -1 for a daily trade). The weekly long has no target (target 0, exit code 3 = sold after a weekly close under the average). The sector, volume, trend and breadth filters of the page then work on it."""
     flags = sector_flags(frames, sectors)
-    tables = tables if tables is not None else collect_trend_tables(frames, sectors)
     breadth, breadth_d = breadth_weekly(frames), breadth_daily(frames)
     mvol, liq = market_vol(frames), turnover_rank(frames)
     symbols, rows = [], []
@@ -540,8 +500,8 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                     pct, r = pct_and_r(tr, sig)
                     mine.append([0, 0 if tf == "D" else 1, 0 if side == "long" else 1, day(sig["date"]), day(dates[tr["entry_i"]]), round(tr["entry"], 2), round(sig["stop"], 2),
                                  0 if sig["target"] is None else round(sig["target"], 2), day(dates[tr["exit_i"]]), round(tr["exit"], 2), HIST_OUT.index(tr["reason"]), round(pct, 2), round(r, 2),
-                                 round(sig["vr"], 2), int(bool(sig["sector_ok"])), trend_rank(sig, tables) if tf == "D" and side == "long" and tables else -1, round(sig["slope"], 2),
-                                 -1 if sig.get("w30up") is None else sig["w30up"], -1 if breadth_at(breadth if tf == "W" else breadth_d, sig["date"]) is None else int(round(breadth_at(breadth if tf == "W" else breadth_d, sig["date"]))),
+                                 round(sig["vr"], 2), int(bool(sig["sector_ok"])),
+                                 -1 if breadth_at(breadth if tf == "W" else breadth_d, sig["date"]) is None else int(round(breadth_at(breadth if tf == "W" else breadth_d, sig["date"]))),
                                  int(side == "long" and (crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])) if tf == "D"
                                                          else weekly_quality(breadth_at(breadth, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"]))))])
         if mine:
