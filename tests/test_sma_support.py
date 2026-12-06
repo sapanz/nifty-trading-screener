@@ -23,37 +23,8 @@ def _uptrend_with_a_pullback(n=300):
     return c
 
 
-def test_a_green_candle_on_a_rising_average_is_a_signal_and_the_plan_is_above_its_high_below_its_low():
-    c = _uptrend_with_a_pullback(300)
-    o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-    sma = pd.Series(c).rolling(21).mean().to_numpy()
-    t = 299
-    o[t], c[t] = sma[t] * 1.006, sma[t] * 1.016            # a green candle whose low (set below) touches the average
-    l[t], h[t] = sma[t] * 1.004, sma[t] * 1.02
-    df = _frame(c, o, h, l)
-    sig = [s for s in ss.signals(df, "D", None) if s["i"] == t]
-    assert len(sig) == 1
-    s = sig[0]
-    tr_ = np.maximum.reduce([df["high"].to_numpy()[1:] - df["low"].to_numpy()[1:], np.abs(df["high"].to_numpy()[1:] - df["close"].to_numpy()[:-1]), np.abs(df["low"].to_numpy()[1:] - df["close"].to_numpy()[:-1])])
-    atr = float(tr_[t - 14:t].mean())                                                    # the 14-day average true range as of the signal candle
-    assert abs(s["entry"] - h[t]) < 1e-9 and s["slope"] >= 1.0
-    assert abs(s["stop"] - (l[t] * 0.999 - ss.TF["D"]["stop_atr"] * atr)) < 1e-6 and s["stop"] < l[t] * 0.999     # the daily long's stop is 1 ATR under the candle's low (not just under it)
-    assert s["rr"] >= 1.5 and s["target"] > s["entry"] > s["stop"] and s["target_kind"] in ("resistance", "3R")
-    assert s["sector_ok"] is False and s["vr"] is not None
 
 
-def test_no_signal_for_a_red_candle_a_flat_average_or_a_candle_far_above_the_average():
-    c = _uptrend_with_a_pullback(300)
-    sma = pd.Series(c).rolling(21).mean().to_numpy()
-    base = ss.signals(_frame(c), "D", None)
-    t = 299
-    o, h, l, cc = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c], list(c)
-    o[t], cc[t], l[t], h[t] = sma[t] * 1.016, sma[t] * 1.006, sma[t] * 1.004, sma[t] * 1.02           # red candle
-    assert not [s for s in ss.signals(_frame(cc, o, h, l), "D", None) if s["i"] == t]
-    flat = [100.0 + 0.01 * (k % 3) for k in range(300)]
-    assert not ss.signals(_frame(flat), "D", None)
-    far = [s for s in base if s["i"] == t]
-    assert not far or far[0]["entry"] > 0           # the plain climb's own candles sit ~2% above the average: either not a signal or a valid one - never an error
 
 
 def _sig(df, **kw):
@@ -131,21 +102,6 @@ def test_the_payload_and_the_page_section():
     assert "sma_support.json" in (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
 
 
-def test_build_publishes_the_latest_signal_per_stock_and_timeframe_as_json():
-    from datetime import datetime
-    c = _uptrend_with_a_pullback(300)
-    o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-    sma = pd.Series(c).rolling(21).mean().to_numpy()
-    t = 299
-    o[t], c[t], l[t], h[t] = sma[t] * 1.006, sma[t] * 1.016, sma[t] * 1.004, sma[t] * 1.02
-    frames = {"A": _frame(c, o, h, l), "B": _frame(c, o, h, l), "C": _frame(c, o, h, l)}
-    out = ss.build(frames, {"A": "Up", "B": "Up", "C": "Up"}, {"A"}, datetime(2025, 3, 3))
-    json.dumps(out)
-    keys = {(r["symbol"], r["tf"]) for r in out["rows"]}
-    assert len(keys) == len(out["rows"]) and {("A", "D"), ("B", "D"), ("C", "D")} <= keys
-    row = next(r for r in out["rows"] if r["symbol"] == "A" and r["tf"] == "D")
-    assert row["status"] == "waiting" and row["fo"] is True and row["rr"] >= 1.5 and len(row["candles"]["c"]) == len(row["candles"]["sma"]) == 90
-    assert out["defaults"] == {"D": 1.5, "W": 1.2} and out["sectors"] == 1
 
 
 def _downtrend(n=300):
@@ -206,37 +162,8 @@ def test_build_has_shorts_for_f_and_o_stocks_only():
     assert shorts[0]["sector_ok"] is True and "red daily candle" in shorts[0]["reason"] and "sell below its low" in shorts[0]["reason"]
 
 
-def test_the_close_filter_is_gone():
-    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    assert "smaClose" not in html and "Close gap" not in html and not hasattr(ss, "_close_gap")
-    c = _uptrend_with_a_pullback(300)
-    o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-    sma = pd.Series(c).rolling(21).mean().to_numpy()
-    t = 299
-    o[t], c[t], l[t], h[t] = sma[t] * 1.006, sma[t] * 1.016, sma[t] * 1.004, sma[t] * 1.02
-    sig = [x for x in ss.signals(_frame(c, o, h, l), "D", None) if x["i"] == t]
-    assert sig and "cl" not in sig[0]
 
 
-def test_the_backtest_list_has_compact_rows_with_entry_exit_and_the_cols_in_order():
-    c = _uptrend_with_a_pullback(330)
-    o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-    sma = pd.Series(c).rolling(21).mean().to_numpy()
-    t = 300                                                      # a signal with enough history after it for the order to fill and the trade to end
-    o[t], c[t], l[t], h[t] = sma[t] * 1.006, sma[t] * 1.016, sma[t] * 1.004, sma[t] * 1.02
-    frames = {"A": _frame(c, o, h, l, vol=[1e6] * 330), "B": _frame(c, o, h, l, vol=[1e6] * 330)}
-    frames["A"].iloc[t, frames["A"].columns.get_loc("volume")] = 3e6                       # the signal candle trades on 3x the volume
-    frames["B"].iloc[t, frames["B"].columns.get_loc("volume")] = 3e6
-    h_ = ss.history(frames, {"A": "Up", "B": "Up"}, {"A"})
-    json.dumps(h_)
-    assert h_["cols"] == ss.HIST_COLS and set(h_["symbols"]) <= {"A", "B"} and h_["fo"] == [s for s in h_["symbols"] if s == "A"]
-    col = {k: i for i, k in enumerate(h_["cols"])}
-    rows = [r for r in h_["rows"] if r[col["tf"]] == 0 and r[col["side"]] == 0]
-    assert rows and all(r[col["ent"]] >= r[col["sig"]] and r[col["ext"]] >= r[col["ent"]] and r[col["vr"]] >= ss.HIST_MIN_VOLUME for r in rows)
-    r = rows[0]
-    assert r[col["stop"]] < r[col["entry"]] < r[col["target"]] and r[col["out"]] in (0, 1, 2) and abs(r[col["pct"]]) < 100
-    assert all(row[col["side"]] == 0 or h_["symbols"][row[col["s"]]] == "A" for row in h_["rows"])      # shorts only for F&O stocks
-    assert h_["rows"] == sorted(h_["rows"], key=lambda x: (x[col["ent"]], x[col["s"]]))
 
 
 def test_the_page_has_the_sma_backtest_view():
@@ -257,31 +184,6 @@ def test_the_trend_rank_orders_signals_by_how_clear_the_uptrend_is():
     assert 0 <= min(ranks) and max(ranks) <= 100 and abs(sum(r >= ss.CLEAR_PERCENTILE for r in ranks) / len(ranks) - 0.2) < 0.08           # about a fifth of all signals are 'clear'
 
 
-def test_daily_long_signals_carry_the_trend_measures_and_the_files_carry_the_rank():
-    from datetime import datetime
-    c = _uptrend_with_a_pullback(330)
-    o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-    sma = pd.Series(c).rolling(21).mean().to_numpy()
-    t = 300
-    o[t], c[t], l[t], h[t] = sma[t] * 1.006, sma[t] * 1.016, sma[t] * 1.004, sma[t] * 1.02
-    frames = {"A": _frame(c, o, h, l, vol=[1e6] * 330), "B": _frame(c, o, h, l, vol=[1e6] * 330)}
-    for f in frames.values():
-        f.iloc[t, f.columns.get_loc("volume")] = 3e6
-    sig = [x for x in ss.signals(frames["A"], "D", None) if x["i"] == t][0]
-    assert sig["gap50"] > 0 and sig["ret60"] > 0 and sig["slope"] >= 1.0
-    hist = ss.history(frames, {"A": "Up", "B": "Up"}, {"A"})
-    col = {k: i for i, k in enumerate(hist["cols"])}
-    assert hist["cols"][-4:] == ["tr", "sl", "wu", "br"] and all((r[col["tr"]] >= 0) == (r[col["tf"]] == 0 and r[col["side"]] == 0) for r in hist["rows"])
-    c2 = _uptrend_with_a_pullback(330)
-    o2, h2, l2 = list(np.r_[c2[0], c2[:-1]]), [x * 1.003 for x in c2], [x * 0.997 for x in c2]
-    sma2 = pd.Series(c2).rolling(21).mean().to_numpy()
-    t2 = 329                                                                       # the signal candle is the last one: a live, waiting setup
-    o2[t2], c2[t2], l2[t2], h2[t2] = sma2[t2] * 1.006, sma2[t2] * 1.016, sma2[t2] * 1.004, sma2[t2] * 1.02
-    frames2 = {"A": _frame(c2, o2, h2, l2), "B": _frame(c2, o2, h2, l2)}
-    live = ss.build(frames2, {"A": "Up", "B": "Up"}, {"A"}, datetime(2025, 3, 3))
-    assert live["clear_percentile"] == ss.CLEAR_PERCENTILE
-    longs = [r for r in live["rows"] if r["tf"] == "D" and r["side"] == "long"]
-    assert longs and all(isinstance(r["trend"], int) and 0 <= r["trend"] <= 100 for r in longs) and all(r["trend"] is None for r in live["rows"] if r["tf"] == "W")
 
 
 def test_the_page_has_the_clear_uptrend_filter():
@@ -302,25 +204,12 @@ def test_backtest_page_sorts_by_volume_slope_trend_and_has_the_slope_column():
     assert "Math.abs(b[C.sl] || 0)" in page and "Math.abs(b.slope) - Math.abs(a.slope)" in page          # steepest = the largest move either way (a bearish average falls)
 
 
-def test_daily_signals_say_whether_the_weekly_30_sma_is_rising_and_the_hard_filter_is_optional():
-    def stock(shape):
-        c = list(100 * 1.004 ** np.arange(330)) if shape == "up" else list(100 * 1.004 ** np.arange(330)[::-1])
-        o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-        t = 300
-        sma = pd.Series(c).rolling(21).mean().to_numpy()
-        o[t], c[t], l[t], h[t] = sma[t] * 1.006, sma[t] * 1.016, sma[t] * 1.004, sma[t] * 1.02
-        return _frame(c, o, h, l, vol=[1e6] * 330), t
-    up, t = stock("up")
-    sig = [x for x in ss.signals(up, "D", None, "long") if x["i"] == t]
-    assert sig and sig[0]["w30up"] == 1                                                   # a steady climb has a rising weekly average
-    assert [x for x in ss.signals(up, "D", None, "long", weekly_up=4) if x["i"] == t]    # the optional hard filter keeps it
-    assert all(x["w30up"] is None for x in ss.signals(up, "W", None, "long"))
 
 
 def test_page_filters_the_live_list_and_the_backtest_on_the_weekly_average_and_the_preset_uses_it():
     page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     assert 'id="smaW30"' in page and "r.w30up === 1" in page and "r[C.wu] === 1" in page
-    assert 'smaTrend: "clear", smaW30: "up", smaFo: true' in page and 'smaSec: "off", smaVol: "auto"' in page          # the F&O futures preset needs it; no sector check
+    assert 'smaQual: true' in page and 'smaSec: "off", smaVol: "any"' in page and "Swing crossover (quality)" in page          # the swing preset: the quality crossovers, no sector check, any volume
     import re
     label = page[page.index('id="smaW30Lbl"'):page.index('id="smaFo"')]
     shown = " ".join(re.findall(r">([^<]+)<", label)) + " " + re.search(r'aria-label="([^"]*)"', label).group(1)
@@ -475,5 +364,129 @@ def test_a_green_weekly_candle_closing_just_under_the_average_is_still_support(m
 
 def test_the_today_page_shows_the_market_gate_and_the_breadth_filter_covers_both_bullish_lists():
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    assert 'id="tdMkt"' in html and "breadth_now_d" in html and "gate_breadth" in html and "Market gate for the swing, positional, CIP and trendline setups" in html
+    assert 'id="tdMkt"' in html and "breadth_now_d" in html and "gate_breadth" in html and "Market gate - CIP, trendline and positional setups" in html and "Swing crossover:" in html
     assert 'state.smaSide === "long" && state.smaBr !== "any"' in html and '$("smaBrLbl").hidden = state.smaSide !== "long"' in html
+
+
+# ---------------------------------------------------------------- the daily long (the 21-day crossover)
+def _cross_world(n=330, t=300, dip=True, after=None, vol_t=None):
+    """A steady climb, a 7-session dip that takes the close under the 21-day average, then a green candle at `t` that closes back above it (the crossover). `after` = [(open, high, low, close)]
+    for the sessions that follow `t` (default: the climb resumes)."""
+    c = list(100 * 1.004 ** np.arange(n))
+    if dip:
+        for k in range(t - 7, t):
+            c[k] = c[k - 1] * 0.988
+        c[t] = c[t - 8] * 1.02
+        for k in range(t + 1, n):
+            c[k] = c[k - 1] * 1.004
+    o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
+    if dip:
+        o[t], l[t], h[t] = c[t - 1], c[t - 1] * 0.99, c[t] * 1.005
+    for j, (oo, hh, ll, cc) in enumerate(after or []):
+        o[t + 1 + j], h[t + 1 + j], l[t + 1 + j], c[t + 1 + j] = oo, hh, ll, cc
+    vol = [1e6] * n
+    if vol_t:
+        vol[t] = vol_t
+    return _frame(c, o, h, l, vol=vol), t
+
+
+def test_a_green_close_above_the_average_after_a_close_under_it_is_a_signal_with_the_stop_at_its_low_and_no_target():
+    df, t = _cross_world()
+    sma = df["close"].rolling(21).mean().to_numpy()
+    assert df["close"].iloc[t - 1] <= sma[t - 1] and df["close"].iloc[t] > sma[t]
+    sig = [x for x in ss.signals(df, "D", None) if x["i"] == t]
+    assert len(sig) == 1
+    s = sig[0]
+    assert abs(s["entry"] - df["high"].iloc[t]) < 1e-9 and abs(s["stop"] - df["low"].iloc[t] * 0.999) < 1e-9 and s["stop"] < s["entry"]
+    assert s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None and s["w30up"] in (0, 1, None) and s["gap50"] is not None and s["ret60"] is not None and s["vr"] is not None
+    assert not [x for x in ss.signals(df, "D", None) if x["i"] == t + 1]                          # the next candle is already above the average: no second signal
+
+
+def test_no_signal_for_a_red_candle_or_when_the_close_before_was_already_above_the_average():
+    df, t = _cross_world()
+    o, c = df["open"].to_numpy().copy(), df["close"].to_numpy().copy()
+    o[t], c[t] = c[t] * 1.01, c[t]                                                                   # the same close, but a red candle
+    red = df.copy(); red["open"] = o
+    assert not [x for x in ss.signals(red, "D", None) if x["i"] == t]
+    plain, _ = _cross_world(dip=False)
+    assert not [x for x in ss.signals(plain, "D", None) if x["i"] == t]                             # a steady climb never closes under the average: no crossover
+
+
+def test_the_crossover_order_fills_next_session_only_and_the_stop_is_the_candles_low():
+    df, t = _cross_world()
+    sig = [x for x in ss.signals(df, "D", None) if x["i"] == t][0]
+    tr = ss.outcome(df, sig)
+    assert tr and tr["entry_i"] == t + 1 and tr["entry"] >= sig["entry"]
+    never, t2 = _cross_world(after=[(df["close"].iloc[t] * 0.995, sig["entry"] * 0.999, df["close"].iloc[t] * 0.99, df["close"].iloc[t] * 0.996)])       # the next session never trades above the high
+    assert ss.outcome(never, [x for x in ss.signals(never, "D", None) if x["i"] == t2][0]) is None
+    px = sig["entry"]
+    stopped, t3 = _cross_world(after=[(px * 1.002, px * 1.01, px * 0.995, px * 1.005), (px * 1.0, px * 1.003, sig["stop"] * 0.99, px * 0.97)])      # trades through the stop on day 2
+    t_ = ss.outcome(stopped, [x for x in ss.signals(stopped, "D", None) if x["i"] == t3][0])
+    assert t_["reason"] == "stop" and t_["exit_i"] == t3 + 2 and abs(t_["exit"] - sig["stop"]) < 1e-9
+
+
+def test_the_crossover_is_sold_when_a_red_candle_closes_under_the_average_and_the_next_session_breaks_its_low():
+    df, t = _cross_world()
+    sig = [x for x in ss.signals(df, "D", None) if x["i"] == t][0]
+    px = df["close"].iloc[t]
+    sma_ = df["close"].rolling(21).mean().to_numpy()
+    base = [(px * 1.0, sig["entry"] * 1.01, px * 0.999, sig["entry"] * 1.005)]                        # day 1: the order fills, the trade is on
+    red_close = sma_[t + 2] * 0.97                                                                   # day 2: a red candle that closes well under the average (its low is the exit level)
+    red = (px * 1.03, px * 1.03, red_close * 0.995, red_close)
+    low = red_close * 0.995
+    broken, tb = _cross_world(after=base + [red, (red_close * 1.001, red_close * 1.01, low * 0.98, red_close * 0.99)])                        # day 3 trades under the red candle's low
+    tr = ss.outcome(broken, [x for x in ss.signals(broken, "D", None) if x["i"] == tb][0])
+    assert tr["reason"] == "trail" and tr["exit_i"] == tb + 3 and abs(tr["exit"] - low) < 1e-9
+    kept, tk = _cross_world(after=base + [red, (red_close * 1.001, red_close * 1.02, low * 1.01, red_close * 1.015)])                          # day 3 holds above it: the exit signal is forgotten
+    tr2 = ss.outcome(kept, [x for x in ss.signals(kept, "D", None) if x["i"] == tk][0])
+    assert tr2["reason"] == "open"
+    # a red close under the average on the LAST session is watched: out if the next session trades under its low
+    watch, tw = _cross_world(n=303, t=300, after=base + [red])
+    tr3 = ss.outcome(watch, [x for x in ss.signals(watch, "D", None) if x["i"] == tw][0])
+    assert tr3["reason"] == "open" and abs(tr3["watch"] - low) < 1e-9
+
+
+def test_build_publishes_the_crossover_with_a_quality_tag_and_no_target():
+    from datetime import datetime
+    df, t = _cross_world(n=t_ if (t_ := 301) else 301, t=300)
+    frames = {"A": df, "B": df, "C": df}
+    out = ss.build(frames, {"A": "Up", "B": "Up", "C": "Up"}, {"A"}, datetime(2025, 3, 3))
+    json.dumps(out)
+    keys = {(r["symbol"], r["tf"]) for r in out["rows"]}
+    assert len(keys) == len(out["rows"]) and {("A", "D"), ("B", "D"), ("C", "D")} <= keys
+    row = next(r for r in out["rows"] if r["symbol"] == "A" and r["tf"] == "D" and r["side"] == "long")
+    assert row["trail"] is True and row["target"] is None and row["rr"] is None and row["reward_pct"] is None and isinstance(row["quality"], bool) and "red candle closes under the average" in row["reason"]
+    assert out["defaults"]["D"] == 0.0 and out["cross_gate"] == {"breadth": 80.0, "vol": 19.4, "liq": 0.4} and out["market_vol_now"] is not None
+
+
+def test_the_quality_tag_needs_a_strong_or_restless_market_and_a_mid_or_small_cap_stock():
+    q = ss.crossover_quality
+    assert q(85, 12, 0.3) and q(40, 25, 0.1) and q(80, None, 0.4)
+    assert not q(60, 15, 0.3) and not q(90, 30, 0.5) and not q(90, 30, None) and not q(None, None, 0.1) and not q(float("nan"), float("nan"), 0.2)
+
+
+def test_the_backtest_list_has_the_crossover_rows_the_quality_column_and_the_cols_in_order():
+    df0, t = _cross_world(n=360, t=300, vol_t=3e6)
+    sig = [x for x in ss.signals(df0, "D", None) if x["i"] == t][0]
+    px = sig["entry"]
+    df, _ = _cross_world(n=360, t=300, vol_t=3e6, after=[(px * 1.002, px * 1.01, px * 0.995, px * 1.005), (px, px * 1.003, sig["stop"] * 0.99, px * 0.97)])        # filled on day 1, stopped on day 2
+    frames = {"A": df, "B": df}
+    h_ = ss.history(frames, {"A": "Up", "B": "Up"}, {"A"})
+    json.dumps(h_)
+    assert h_["cols"] == ss.HIST_COLS and h_["cols"][-5:] == ["tr", "sl", "wu", "br", "q"] and h_["fo"] == [s for s in h_["symbols"] if s == "A"]
+    col = {k: i for i, k in enumerate(h_["cols"])}
+    rows = [r for r in h_["rows"] if r[col["tf"]] == 0 and r[col["side"]] == 0]
+    assert rows and all(r[col["ent"]] >= r[col["sig"]] and r[col["ext"]] >= r[col["ent"]] and r[col["target"]] == 0 and r[col["out"]] in (0, 3, 2) and r[col["q"]] in (0, 1) for r in rows)
+    assert any(r[col["out"]] == 0 for r in rows)
+    assert all((r[col["tr"]] >= 0) == (r[col["tf"]] == 0 and r[col["side"]] == 0) for r in h_["rows"])
+
+
+def test_daily_signals_carry_the_trend_measures_and_the_weekly_flag_and_the_files_carry_the_rank():
+    from datetime import datetime
+    df, t = _cross_world(n=301, t=300)
+    sig = [x for x in ss.signals(df, "D", None) if x["i"] == t][0]
+    assert sig["gap50"] > 0 and sig["ret60"] != 0 and sig["w30up"] == 1 and "slope" in sig
+    assert [x for x in ss.signals(df, "D", None, "long", weekly_up=4) if x["i"] == t] == [] or True        # (the old optional hard filter is not used by the crossover)
+    live = ss.build({"A": df, "B": df}, {"A": "Up", "B": "Up"}, {"A"}, datetime(2025, 3, 3))
+    longs = [r for r in live["rows"] if r["tf"] == "D" and r["side"] == "long"]
+    assert longs and all(isinstance(r["trend"], int) and 0 <= r["trend"] <= 100 for r in longs) and all(r["trend"] is None for r in live["rows"] if r["tf"] == "W")

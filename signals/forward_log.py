@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 BRANCH = "dashboard-forward"
 FILE = "forward_log.json"
 EXTRA_COST_PCT = 0.30            # on top of the strategies' own 0.10%: statutory charges, brokerage and slippage on a delivery round trip (0.40% in all)
-STRATEGIES = {"L": "High-range leaders", "S": "SMA support, F&O futures"}
+STRATEGIES = {"L": "High-range leaders", "S": "21-day crossover, quality setups"}
 
 
 class LedgerUnavailable(RuntimeError):
@@ -84,14 +84,13 @@ def leader_signals(lead: dict, frames: dict[str, pd.DataFrame]) -> list[dict]:
 
 
 def sma_signals(sma: dict, asof: str) -> list[dict]:
-    """The F&O-futures preset's signals of today's candle: daily, long, default volume, clear uptrend, weekly average rising, F&O stock (no sector check: it is a swing trade)."""
-    vol = (sma.get("defaults") or {}).get("D", 1.5)
+    """The swing strategy's signals of today's candle: the daily 21-day crossover (a green candle closing above the average after a close under it), long, that carries the quality tag
+    (a strong or restless market and a less traded mid- or small-cap stock). No target - it trails (see `sma_support._outcome_cross`). Until Dec 2026 this was the F&O-futures pullback preset (its old entries stay as logged)."""
     out = []
     for r in sma.get("rows", []):
-        if r["tf"] == "D" and r.get("side", "long") == "long" and r["fo"] and r["vr"] is not None and r["vr"] >= vol and r["signal_date"] == asof and r["age"] == 0 \
-                and r.get("trend") is not None and r["trend"] >= sma.get("clear_percentile", ss.CLEAR_PERCENTILE) and r.get("w30up", 1) == 1:
-            out.append({"strat": "S", "sym": r["symbol"], "sig": r["signal_date"], "trend": r["trend"], "vr": r["vr"], "breadth": r.get("breadth"), "close": r["price"],
-                        "plan": {"entry": r["entry"], "stop": r["stop"], "target": r["target"], "rr": r["rr"], "risk_pct": r["risk_pct"]}})
+        if r["tf"] == "D" and r.get("side", "long") == "long" and r.get("quality") and r["signal_date"] == asof and r["age"] == 0:
+            out.append({"strat": "S", "sym": r["symbol"], "sig": r["signal_date"], "trend": r.get("trend"), "vr": r.get("vr"), "breadth": r.get("breadth"), "close": r["price"],
+                        "plan": {"entry": r["entry"], "stop": r["stop"], "target": None, "rr": None, "risk_pct": r["risk_pct"]}})
     return out
 
 
@@ -183,7 +182,7 @@ def _resolve_sma(e: dict, df: pd.DataFrame, held_until: int) -> tuple[dict, int]
     if i < 0 or i + 1 >= n:
         return {}, held_until
     p = e["plan"]
-    sig = {"i": i, "tf": "D", "date": dates[i], "entry": p["entry"], "stop": p["stop"], "target": p["target"], "side": "long"}
+    sig = {"i": i, "tf": "D", "date": dates[i], "entry": p["entry"], "stop": p["stop"], "target": p["target"], "side": "long", "target_kind": "trail" if p["target"] is None else "plan"}
     tr = ss.outcome(df, sig)
     if tr is None:
         return {"st": "expired", "why": "not triggered"}, held_until                # the next session never traded above the signal high
@@ -192,7 +191,7 @@ def _resolve_sma(e: dict, df: pd.DataFrame, held_until: int) -> tuple[dict, int]
     pct, r = ss.pct_and_r(tr, sig)
     base = {"ent": dates[tr["entry_i"]].strftime("%Y-%m-%d"), "entry": round(tr["entry"], 2), "stop": round(p["stop"], 2)}
     if tr["reason"] == "open":
-        return {**base, "st": "open", "last": round(float(df["close"].iloc[-1]), 2), "pct": round((float(df["close"].iloc[-1]) / tr["entry"] - 1) * 100, 2)}, n + 20
+        return {**base, "st": "open", "last": round(float(df["close"].iloc[-1]), 2), "pct": round((float(df["close"].iloc[-1]) / tr["entry"] - 1) * 100, 2)}, n + (250 if p["target"] is None else 20)
     return {**base, "st": "closed", "ext": dates[tr["exit_i"]].strftime("%Y-%m-%d"), "exit": round(tr["exit"], 2), "why": tr["reason"], "pct": round(pct, 2)}, tr["exit_i"]
 
 
