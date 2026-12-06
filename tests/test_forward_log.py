@@ -119,7 +119,7 @@ def test_sma_entries_trigger_expire_and_close_by_the_backtest_rules():
     i = 100
     sig = df.index[i].strftime("%Y-%m-%d")
     hi, lo = float(df["high"].iloc[i]), float(df["low"].iloc[i])
-    plan = {"entry": round(hi, 2), "stop": round(lo, 2), "target": round(hi * 1.1, 2), "rr": 2.0, "risk_pct": 2.0}
+    plan = {"entry": round(hi, 2), "stop": round(lo, 2), "target": None, "rr": None, "risk_pct": 2.0}
     base = {"strat": "S", "sym": "X", "sig": sig, "trend": 90, "vr": 2.0, "close": 100.0, "plan": plan, "logged": "x", "st": "pending"}
     up = {"id": "S|X|1", **base}
     led = {"entries": [up]}
@@ -133,6 +133,10 @@ def test_sma_entries_trigger_expire_and_close_by_the_backtest_rules():
     led2 = {"entries": [{"id": "S|X|2", **base}]}
     fl.update(led2, {"X": flat})
     assert led2["entries"][0]["st"] == "expired"                                    # never traded above the signal high
+    old = {"id": "S|X|3", **base, "plan": {**plan, "target": round(hi * 1.1, 2), "rr": 2.0}}   # a pending entry of the retired pullback preset (it had a target): its rules no longer exist
+    led3 = {"entries": [old]}
+    fl.update(led3, {"X": df})
+    assert led3["entries"][0]["st"] == "expired"
 
 
 def test_summary_counts_win_rate_equity_and_costs():

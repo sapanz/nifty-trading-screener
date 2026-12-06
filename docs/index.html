@@ -304,7 +304,7 @@
     <div class="scols"><div id="mBullCol"><h3 class="up">▲ Strongest</h3><div id="mBull"></div></div><div id="mBearCol"><h3 class="down">▼ Weakest</h3><div id="mBear"></div></div></div>
   </section>
   <section id="smaSup" aria-labelledby="smaH" hidden>
-    <h2 id="smaH">SMA support and resistance <small id="smaCount"></small></h2>
+    <h2 id="smaH">Moving average crossover <small id="smaCount"></small></h2>
     <div class="controls">
       <div class="mode" role="group" aria-label="Today's list or past trades">
         <button type="button" id="smaViewLive" aria-pressed="true">Today's setups</button>
@@ -313,14 +313,14 @@
       <div class="mode" role="group" aria-label="Preset"><button type="button" id="smaPresetFo" aria-pressed="false">Swing crossover (quality)</button><button type="button" id="smaPresetW" aria-pressed="false">Weekly bullish</button></div>
     </div>
     <div class="controls">
-      <label>Direction <select id="smaSide" aria-label="Bullish support or bearish resistance"><option value="long">Bullish support (buy)</option><option value="short">Bearish resistance (sell, F&amp;O)</option></select></label>
+      <label>Direction <select id="smaSide" aria-label="Bullish or bearish crossover"><option value="long">Bullish crossover (buy)</option><option value="short">Bearish crossover (sell, F&amp;O)</option></select></label>
       <label>Timeframe <select id="smaTf" aria-label="Daily or weekly"><option value="D">Daily average</option><option value="W">Weekly average</option></select></label>
       <label>Volume vs 20-avg <select id="smaVol" aria-label="Volume support"><option value="auto">Default (daily off, weekly 1.2x)</option><option value="any">Off</option><option value="1">at least 1.0x</option><option value="1.2">at least 1.2x</option><option value="1.5">at least 1.5x</option><option value="2">at least 2x</option></select></label>
       <label id="smaQualLbl" hidden title="A strong market (restless or broad for the daily list, broad for the weekly list) and a stock on the mid- or small-cap side (among the less traded)"><input type="checkbox" id="smaQual"> Quality setups only</label>
       <label id="smaBrLbl" hidden>Market breadth <select id="smaBr" aria-label="Share of stocks above their own average, for the bullish lists"><option value="any">Any</option><option value="50">At least 50% of stocks above their average</option><option value="60">At least 60%</option><option value="70">At least 70%</option></select></label>
       <label><input type="checkbox" id="smaFo"> F&amp;O stocks only</label>
       <label class="smaHist" hidden>Year <select id="smaYear" aria-label="Year of the signal"><option value="all">All</option></select></label>
-      <label class="smaHist" hidden>Result <select id="smaResult" aria-label="How the trade ended"><option value="all">All</option><option value="target">Target hit</option><option value="stop">Stopped</option><option value="time">Time exit</option><option value="trail">Trailed out (sold on the exit signal)</option><option value="win">Ended in profit</option><option value="loss">Ended in loss</option></select></label>
+      <label class="smaHist" hidden>Result <select id="smaResult" aria-label="How the trade ended"><option value="all">All</option><option value="stop">Stopped</option><option value="time">Time exit</option><option value="trail">Exit signal (sold / covered)</option><option value="win">Ended in profit</option><option value="loss">Ended in loss</option></select></label>
       <label class="smaHist" hidden>Sort by <select id="smaHSort" aria-label="Order of the past trades"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="best">Best result</option><option value="worst">Worst result</option><option value="vr">Volume (highest first)</option><option value="rr">Reward : risk</option><option value="risk">Smallest risk</option></select></label>
       <label class="smaHist" hidden>Show <select id="smaShow" aria-label="Rows to show"><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label>
       <label class="smaLive">Sort by <select id="smaSort" aria-label="Order of the table"><option value="new">Newest signal first</option><option value="risk">Smallest risk</option><option value="vr">Volume (highest first)</option></select></label>
@@ -331,7 +331,7 @@
       <tbody id="smaHistRows"></tbody>
     </table></div>
     <div class="tablewrap smaLive"><table id="smaTable">
-      <thead><tr><th>#</th><th>Stock</th><th class="smaSecTh" hidden>Sector</th><th>Signal</th><th>Status</th><th id="smaEntryH">Buy above</th><th>Stop</th><th id="smaTgtH">Target</th><th>Risk</th><th class="smaRwTh">Reward</th><th class="smaRwTh">R:R</th><th title="Signal candle's volume / the average of the 20 sessions (weeks) before it">Volume</th></tr></thead>
+      <thead><tr><th>#</th><th>Stock</th><th class="smaSecTh" hidden>Sector</th><th>Signal</th><th>Status</th><th id="smaEntryH">Buy above</th><th>Stop</th><th id="smaTgtH">Exit</th><th>Risk</th><th title="Signal candle's volume / the average of the 20 sessions (weeks) before it">Volume</th></tr></thead>
       <tbody id="smaRows"></tbody>
     </table></div>
   </section>
@@ -1547,9 +1547,9 @@
 
 
 
-  /* ---------- bullish SMA support: a green candle on a clearly rising daily / weekly average in a supported sector; buy above its high, stop below its low.
+  /* ---------- the moving average crossover (daily and weekly, long and short): a candle that closes through the average; buy above (sell below) its extreme, stop at the other end, no target.
      The rules and the numbers behind them are signals/sma_support.py and scripts/backtest_sma_support.py; sma_support.json comes from the price action build ---------- */
-  function smaWeeklyLong() { return state.smaSide === "long"; }                  // both bullish lists (the daily crossover and the weekly strategy) have no sector test and no target: they trail
+  function smaWeeklyLong() { return state.smaSide === "long"; }                  // kept for the breadth filter: it applies to the bullish lists (all lists have no target and trail)
   function smaQualOn() { return !!state.smaQual; }                  // the quality tag: both bullish lists carry it; the bearish lists never do (nothing made them profitable)
   function smaBrMin() { return state.smaSide === "long" && state.smaBr !== "any" ? parseFloat(state.smaBr) : 0; }   // the manual market-breadth filter (percent of stocks above their own average): both bullish lists
   function smaRowsList() {
@@ -1662,13 +1662,13 @@
     if (!rows.length) { stats.textContent = smaQualOn() && !bull ? "The bearish lists have no quality trades: no market condition made them profitable in the research. Untick \"Quality setups only\" to see all of them." : "No past trade matches these filters."; return; }
     var win = 0, hit = 0, sum = 0, sumR = 0, gw = 0, gl = 0, held = 0;
     rows.forEach(function (r) { var p = r[C.pct]; sum += p; sumR += r[C.r]; if (p > 0) { win++; gw += p; } else gl -= p; if (r[C.out] === 1) hit++; held += (r[C.ext] - r[C.ent]) * 5 / 7; });
-    var n = rows.length; stats.textContent = "Result of these " + n.toLocaleString("en-IN") + " trades: " + (smaWeeklyLong() ? "" : (hit / n * 100).toFixed(0) + "% reached the target, ") + (win / n * 100).toFixed(0) + "% ended in profit, average " + (sum / n > 0 ? "+" : "") + (sum / n).toFixed(2) + "% (" + (sumR / n > 0 ? "+" : "") + (sumR / n).toFixed(2) + "R) a trade" + (gl ? ", profit factor " + (gw / gl).toFixed(2) : "") + ", held " + Math.round(held / n) + " sessions on average.";
+    var n = rows.length; stats.textContent = "Result of these " + n.toLocaleString("en-IN") + " trades: " + (win / n * 100).toFixed(0) + "% ended in profit, average " + (sum / n > 0 ? "+" : "") + (sum / n).toFixed(2) + "% (" + (sumR / n > 0 ? "+" : "") + (sumR / n).toFixed(2) + "R) a trade" + (gl ? ", profit factor " + (gw / gl).toFixed(2) : "") + ", held " + Math.round(held / n) + " sessions on average.";
     var ranked = ["vr", "rr", "risk"].indexOf(state.smaHSort) >= 0;
     if (ranked && shown.length < n) {
       var tw = 0, tp = 0, tr_ = 0; shown.forEach(function (r) { if (r[C.pct] > 0) tw++; tp += r[C.pct]; tr_ += r[C.r]; });
       stats.textContent += " The top " + shown.length + " by " + $("smaHSort").selectedOptions[0].textContent.replace(/ \(.*\)/, "").toLowerCase() + ": " + (tw / shown.length * 100).toFixed(0) + "% ended in profit, average " + (tp / shown.length > 0 ? "+" : "") + (tp / shown.length).toFixed(2) + "% (" + (tr_ / shown.length > 0 ? "+" : "") + (tr_ / shown.length).toFixed(2) + "R) a trade.";
     }
-    var outName = ["Stopped", "Target hit", "Time exit", "Sold after a weekly close under the average"];
+    var outName = ["Stopped", "Target hit", "Time exit", "Exit signal"];
     shown.forEach(function (r, i) {
       var sym = d.symbols[r[C.s]], tr = el("tr", { "class": "srow", tabindex: "0", role: "button", title: "Show the chart" });
       var cell = function (t, m) { return el("td", m ? { "class": "mute" } : null, t); };
@@ -1677,7 +1677,7 @@
       if (!bull) tr.appendChild(el("td", { "class": r[C.sec] ? "down" : "mute" }, (d.sectors[sym] || "-") + (r[C.sec] ? " ✓" : " ✗")));
       var dd = function (n) { var t = dayIso(n); return shortDate(t) + " " + t.slice(2, 4); };
       tr.appendChild(cell(dd(r[C.sig]))); tr.appendChild(cell(dd(r[C.ent]))); tr.appendChild(cell(paPx(r[C.entry]))); tr.appendChild(cell(dd(r[C.ext]))); tr.appendChild(cell(paPx(r[C.exit])));
-      tr.appendChild(el("td", { "class": r[C.out] === 1 ? "up" : r[C.out] === 0 ? "down" : r[C.out] === 3 ? cls(r[C.pct]) : "" }, r[C.out] === 3 && r[C.tf] === 0 ? "Sold: red close under the average, then its low broke" : outName[r[C.out]]));
+      tr.appendChild(el("td", { "class": r[C.out] === 1 ? "up" : r[C.out] === 0 ? "down" : r[C.out] === 3 ? cls(r[C.pct]) : "" }, r[C.out] === 3 ? (r[C.side] === 1 ? "Covered: green " + (r[C.tf] === 1 ? "weekly " : "") + "close over the average, then its high broke" : "Sold: red " + (r[C.tf] === 1 ? "weekly " : "") + "close under the average, then its low broke") : outName[r[C.out]]));
       tr.appendChild(el("td", { "class": cls(r[C.pct]) }, (r[C.pct] > 0 ? "+" : "") + r[C.pct].toFixed(2) + "%")); tr.appendChild(el("td", { "class": cls(r[C.r]) }, (r[C.r] > 0 ? "+" : "") + r[C.r].toFixed(2)));
       tr.appendChild(cell(r[C.vr].toFixed(1) + "×"));
       var open = null;
@@ -1871,14 +1871,14 @@
     if (histView) { renderSmaHist(); return; }
     var body = $("smaRows"); body.textContent = "";
     var d = state.sma, daily = state.smaTf === "D", bull = state.smaSide === "long";
-    Array.prototype.forEach.call(document.querySelectorAll("#smaSup .smaSecTh"), function (n) { n.hidden = bull; }); Array.prototype.forEach.call(document.querySelectorAll("#smaSup .smaRwTh"), function (n) { n.hidden = bull; });
-    $("smaEntryH").textContent = bull ? "Buy above" : "Sell below"; $("smaTgtH").textContent = bull ? "Exit" : "Target";
+    Array.prototype.forEach.call(document.querySelectorAll("#smaSup .smaSecTh"), function (n) { n.hidden = bull; });
+    $("smaEntryH").textContent = bull ? "Buy above" : "Sell below"; 
     if (["new", "risk", "vr"].indexOf(state.smaSort) < 0) state.smaSort = "new"; $("smaSort").value = state.smaSort;
-    var colspan = bull ? "9" : "12";
+    var colspan = bull ? "9" : "10";
     if (!d) { $("smaCount").textContent = ""; var tr0 = el("tr"), td0 = el("td", { colspan: colspan, "class": "mute" }, "Not built yet - the list arrives with the next Price action build (it needs the long candle history that build downloads)."); tr0.appendChild(td0); body.appendChild(tr0); return; }
     var rows = smaRowsList();
     $("smaCount").textContent = (bull ? "bullish" : "bearish") + " · " + (daily ? "daily" : "weekly") + " · as of the " + shortDate(d.asof) + " close · " + rows.length + " shown of " + d.rows.filter(function (r) { return r.tf === state.smaTf && (r.side || "long") === state.smaSide; }).length + " that pass the average and candle rules" + (state.sma && state.sma.mcap_min_cr ? " · market cap above ₹" + state.sma.mcap_min_cr.toLocaleString("en-IN") + " cr" : "");
-    if (!rows.length) { var tr1 = el("tr"), td1 = el("td", { colspan: colspan, "class": "mute" }, (smaQualOn() ? (bull ? "No quality setup right now - the market gate is off or no stock qualifies. Untick \"Quality setups only\" to see the others." : "The bearish lists have no quality setups: in the research no market condition made them profitable (about -1% a trade in every one). Untick \"Quality setups only\" to see them anyway.") : "No stock passes these filters right now - set Volume to Off to see the weaker ones.")); tr1.appendChild(td1); body.appendChild(tr1); return; }
+    if (!rows.length) { var tr1 = el("tr"), td1 = el("td", { colspan: colspan, "class": "mute" }, (smaQualOn() ? (bull ? "No quality setup right now - the market gate is off or no stock qualifies. Untick \"Quality setups only\" to see the others." : "The bearish lists have no quality setups: in the research no market condition made them profitable (-1% a trade on the daily list, -4% on the weekly list). Untick \"Quality setups only\" to see them anyway.") : "No stock passes these filters right now - set Volume to Off to see the weaker ones.")); tr1.appendChild(td1); body.appendChild(tr1); return; }
     rows.forEach(function (r, i) {
       var tr = el("tr", { "class": "srow", tabindex: "0", role: "button", title: "Show the chart" });
       var cell = function (t, m) { return el("td", m ? { "class": "mute" } : null, t); };
@@ -1888,14 +1888,8 @@
       tr.appendChild(cell(shortDate(r.signal_date) + " " + r.signal_date.slice(2, 4)));
       tr.appendChild(el("td", { style: "text-align:left" }, r.status === "waiting" ? "Waiting - " + (bull ? "buy above the high" : "sell below the low") + (daily ? " tomorrow" : " this week") : "In the trade"));
       tr.appendChild(cell(paPx(r.entry))); tr.appendChild(cell(paPx(r.stop)));
-      if (r.trail) {
-        tr.appendChild(el("td", { title: daily ? "No target: held until a red candle closes under the average and the next session trades under that candle's low (or the stop)" : "No target: the trade is held while the weekly close stays above the average, and sold at the next Monday's open after the first weekly close under it (or at the stop)" }, r.exit_watch ? "Out under " + paPx(r.exit_watch) : "Trail"));
-        tr.appendChild(el("td", { "class": "down" }, "-" + r.risk_pct.toFixed(1) + "%"));
-      } else {
-      tr.appendChild(el("td", { title: r.target_kind === "3R" ? "3R: no " + (bull ? "resistance" : "support") + " closer than 1.5R" : "The next weekly " + (bull ? "resistance" : "support") + " (at least 1.5R away, capped at 4R)" }, paPx(r.target) + (r.target_kind === "3R" ? " (3R)" : bull ? " (res.)" : " (sup.)")));
-      tr.appendChild(el("td", { "class": "down" }, "-" + r.risk_pct.toFixed(1) + "%")); tr.appendChild(el("td", { "class": "up" }, "+" + r.reward_pct.toFixed(1) + "%"));
-      tr.appendChild(cell(r.rr.toFixed(1) + " : 1"));
-      }
+      tr.appendChild(el("td", { title: "No target: held until a " + (bull ? "red " : "green ") + (daily ? "candle closes " : "weekly candle closes ") + (bull ? "under" : "over") + " the average and the next " + (daily ? "session" : "week") + " trades " + (bull ? "under" : "over") + " that candle's " + (bull ? "low" : "high") + " (or the stop)" }, r.exit_watch ? (bull ? "Out under " : "Cover over ") + paPx(r.exit_watch) : "Trail"));
+      tr.appendChild(el("td", { "class": "down" }, "-" + r.risk_pct.toFixed(1) + "%"));
       tr.appendChild(r.vr !== null ? el("td", r.vr >= 1.5 ? { style: "font-weight:700" } : null, r.vr.toFixed(1) + "×") : cell("-", true));
       var open = null;
       var toggle = function () {

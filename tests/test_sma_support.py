@@ -51,19 +51,20 @@ def test_the_order_fills_only_next_session_above_the_high_and_a_gap_fills_at_the
     assert ss.outcome(_frame(c, o, h, l), sig) is None
 
 
-def test_stop_comes_first_and_the_target_is_a_limit_and_costs_are_taken():
+def test_a_gap_through_the_stop_fills_at_the_open_the_stop_is_a_level_fill_and_costs_are_taken():
     c = [100.0] * 130
     o, h, l = list(c), [101.0] * 130, [99.0] * 130
     h[101], l[101] = 101.5, 100.2
-    sig = {"tf": "D", "i": 100, "date": pd.bdate_range("2024-01-01", periods=130)[100], "entry": 101.0, "stop": 98.9, "target": 106.0}
-    h[103], l[103] = 106.5, 98.5                                                   # one candle through both the target and the stop
+    sig = {"tf": "D", "i": 100, "date": pd.bdate_range("2024-01-01", periods=130)[100], "entry": 101.0, "stop": 98.9, "target": None, "target_kind": "trail"}
+    l[103] = 98.5
     tr = ss.outcome(_frame(c, o, h, l), sig)
-    assert tr["reason"] == "stop" and tr["exit"] == 98.9
-    l[103] = 100.0
+    assert tr["reason"] == "stop" and tr["exit"] == 98.9 and tr["exit_i"] == 103
+    l[103] = 99.0
+    o[103], h[103], l[103] = 97.0, 98.0, 96.5                                                  # opens under the stop: filled at the open
     tr = ss.outcome(_frame(c, o, h, l), sig)
-    assert tr["reason"] == "target" and tr["exit"] == 106.0
+    assert tr["reason"] == "stop" and tr["exit"] == 97.0
     pct, r = ss.pct_and_r(tr, sig)
-    assert abs(pct - ((106 / 101 - 1) * 100 - 0.10)) < 1e-9 and r > 0
+    assert abs(pct - ((97 / 101 - 1) * 100 - 0.10)) < 1e-9 and r < 0
 
 
 def test_the_sector_flag_needs_three_stocks_and_an_index_above_a_rising_average():  # also the weak flags
@@ -80,90 +81,78 @@ def test_the_sector_flag_needs_three_stocks_and_an_index_above_a_rising_average(
     assert ss.flag_for(flags["Down"], "D", "short") is flags["Down"]["dw"] and ss.flag_for(flags["Up"], "W", "long") is flags["Up"]["w"] and ss.flag_for(None, "D", "long") is None
 
 
-def test_the_target_is_the_resistance_when_it_pays_one_and_a_half_r_else_three_r_and_never_under_one_and_a_half():
-    wH = np.array([100.0] * 60)
-    wH[30] = 130.0
-    for k in (29, 31):
-        wH[k] = 105.0
-    p = ss._plan(110.0, 105.0, wH, wH, 59)                               # the weekly peak at 130 is 4 R away: capped at 4 R = 130 -> resistance
-    assert p["target_kind"] == "resistance" and abs(p["rr"] - 4.0) < 1e-9
-    p = ss._plan(110.0, 100.0, wH, wH, 59)                               # the peak is 2 R away: used
-    assert p["target_kind"] == "resistance" and abs(p["target"] - 130.0) < 1e-9 and p["rr"] >= 1.5
-    wH2 = np.array([100.0] * 60)
-    wH2[30] = 112.0
-    p = ss._plan(110.0, 100.0, wH2, wH2, 59)                              # a resistance 0.2 R away is noise: 3 R
-    assert p["target_kind"] == "3R" and abs(p["rr"] - 3.0) < 1e-9
-
-
 def test_the_payload_and_the_page_section():
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="smaSide"', 'Bearish resistance (sell, F&amp;O)', 'r.side === "short" ? "Sell below" : "Buy above"', 'id="smaSup"', 'id="smaTf"', 'id="smaVol"', "function renderSmaSupport", 'liveJson("sma_support.json", "dashboard-setups")', '"smas"'):
+    for needle in ('id="smaSide"', 'Bearish crossover (sell, F&amp;O)', 'r.side === "short" ? "Sell below" : "Buy above"', 'id="smaSup"', 'id="smaTf"', 'id="smaVol"', "function renderSmaSupport", 'liveJson("sma_support.json", "dashboard-setups")', '"smas"'):
         assert needle in html, needle
     assert "sma_support.json" in (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
 
 
 
 
-def _downtrend(n=300):
-    return list(100 * 0.996 ** np.arange(n))
-
-
-def test_a_red_candle_under_a_falling_average_is_a_short_signal_and_the_plan_is_below_its_low_above_its_high():
-    c = _downtrend(300)
+# ---------------------------------------------------------------- the daily short (the mirror: a red close under the average after a close at / over it)
+def _short_world(n=330, t=300, after=None):
+    """A steady decline, a 7-session bounce that takes the close over the 21-day average, then a RED candle at `t` that closes back under it. `after` = [(open, high, low, close)] for the sessions after `t`
+    (default: the decline resumes)."""
+    c = list(100 * 0.996 ** np.arange(n))
+    for k in range(t - 7, t):
+        c[k] = c[k - 1] * 1.012
+    c[t] = c[t - 8] * 0.98
+    for k in range(t + 1, n):
+        c[k] = c[k - 1] * 0.996
     o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-    sma = pd.Series(c).rolling(21).mean().to_numpy()
-    t = 299
-    o[t], c[t] = sma[t] * 0.994, sma[t] * 0.984                 # a red candle closing under the average, its high (set below) reaching up to it
-    h[t], l[t] = sma[t] * 0.996, sma[t] * 0.98
-    df = _frame(c, o, h, l)
-    sig = [s for s in ss.signals(df, "D", None, "short") if s["i"] == t]
+    o[t], h[t], l[t] = c[t - 1], c[t - 1] * 1.01, c[t] * 0.995
+    for j, (oo, hh, ll, cc) in enumerate(after or []):
+        o[t + 1 + j], h[t + 1 + j], l[t + 1 + j], c[t + 1 + j] = oo, hh, ll, cc
+    return _frame(c, o, h, l), t
+
+
+def test_a_red_close_under_the_average_after_a_close_over_it_is_a_short_signal_below_its_low_with_the_stop_above_its_high_and_no_target():
+    df, t = _short_world()
+    sma = df["close"].rolling(21).mean().to_numpy()
+    assert df["close"].iloc[t - 1] >= sma[t - 1] and df["close"].iloc[t] < sma[t] and df["close"].iloc[t] < df["open"].iloc[t]
+    sig = [x for x in ss.signals(df, "D", None, "short") if x["i"] == t]
     assert len(sig) == 1
     s = sig[0]
-    assert s["side"] == "short" and abs(s["entry"] - l[t]) < 1e-9 and abs(s["stop"] - h[t] * 1.001) < 1e-9 and s["slope"] <= -1.0
-    assert s["rr"] >= 1.5 and s["target"] < s["entry"] < s["stop"] and s["target_kind"] in ("support", "3R") and s["target"] > 0
-    assert not [x for x in ss.signals(df, "D", None, "long") if x["i"] == t]         # a red candle in a falling market is no long signal
+    assert s["side"] == "short" and abs(s["entry"] - df["low"].iloc[t]) < 1e-9 and abs(s["stop"] - df["high"].iloc[t] * 1.001) < 1e-9 and s["stop"] > s["entry"]
+    assert s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None
+    assert not [x for x in ss.signals(df, "D", None, "long") if x["i"] == t]                       # a red candle is no long signal
+    assert not [x for x in ss.signals(df, "D", None, "short") if x["i"] == t + 1]                  # the next candle is already under the average
 
 
-def test_the_short_order_mechanics_are_the_mirror():
-    c = [100.0] * 130
-    o, h, l = list(c), [101.0] * 130, [99.0] * 130
-    l[101], h[101] = 98.5, 99.8                                                    # trades below 99 next session and stays under the stop
-    df = _frame(c, o, h, l)
-    sig = {"tf": "D", "side": "short", "i": 100, "date": df.index[100], "entry": 99.0, "stop": 101.1, "target": 93.0}
+def test_the_short_order_mechanics_are_the_mirror_and_the_cover_needs_a_green_close_over_the_average_then_the_next_session_over_its_high():
+    df, t = _short_world()
+    sig = [x for x in ss.signals(df, "D", None, "short") if x["i"] == t][0]
+    px = sig["entry"]
     tr = ss.outcome(df, sig)
-    assert tr and tr["entry_i"] == 101 and tr["entry"] == 99.0
-    o[101], l[101] = 98.0, 97.5                                                    # gaps under the low: filled at the open
-    assert ss.outcome(_frame(c, o, h, l), sig)["entry"] == 98.0
-    o[101], l[101], h[101] = 100.0, 99.2, 99.8
-    assert ss.outcome(_frame(c, o, h, l), sig) is None                              # never trades under it
-    o[101], l[101], h[101] = 100.0, 98.5, 99.8
-    l[103], h[103] = 92.0, 101.5                                                   # through both the target and the stop in one candle: the stop
-    t2 = ss.outcome(_frame(c, o, h, l), sig)
-    assert t2["reason"] == "stop" and t2["exit"] == 101.1
-    h[103] = 100.0
-    t3 = ss.outcome(_frame(c, o, h, l), sig)
-    assert t3["reason"] == "target" and t3["exit"] == 93.0
-    pct, r = ss.pct_and_r(t3, sig)
-    assert abs(pct - (-(93 / 99 - 1) * 100 - 0.10)) < 1e-9 and r > 0
+    assert tr and tr["entry_i"] == t + 1 and tr["entry"] <= sig["entry"]
+    never, t2 = _short_world(after=[(px * 1.002, px * 1.004, px * 1.001, px * 1.003)])             # the next session never trades under the low
+    assert ss.outcome(never, [x for x in ss.signals(never, "D", None, "short") if x["i"] == t2][0]) is None
+    stopped, t3 = _short_world(after=[(px * 0.998, px * 1.001, px * 0.99, px * 0.995), (px * 1.0, sig["stop"] * 1.02, px * 0.99, px * 1.03)])      # over the stop on day 2
+    r = ss.outcome(stopped, [x for x in ss.signals(stopped, "D", None, "short") if x["i"] == t3][0])
+    assert r["reason"] == "stop" and r["exit_i"] == t3 + 2 and r["exit"] >= sig["stop"] - 1e-9
+    sma_ = df["close"].rolling(21).mean().to_numpy()
+    base = [(px * 0.998, px * 1.001, px * 0.99, px * 0.995)]                                       # day 1: the order fills
+    gc = sma_[t + 2] * 1.03                                                                        # day 2: a green candle that closes well over the average (its high is the cover level)
+    green = (px * 0.97, gc * 1.005, px * 0.97, gc)
+    hi = gc * 1.005
+    cov, tc = _short_world(after=base + [green, (gc * 0.999, hi * 1.02, gc * 0.99, gc * 1.01)])    # day 3 trades over its high
+    r2 = ss.outcome(cov, [x for x in ss.signals(cov, "D", None, "short") if x["i"] == tc][0])
+    assert r2["reason"] == "trail" and r2["exit_i"] == tc + 3 and abs(r2["exit"] - hi) < 1e-9
+    pct, rr = ss.pct_and_r(r2, sig)
+    assert abs(pct - (-(r2["exit"] / r2["entry"] - 1) * 100 - 0.10)) < 1e-9
+    held, th = _short_world(after=base + [green, (gc * 0.999, hi * 0.99, gc * 0.98, gc * 0.99)])   # day 3 stays under it: forgotten
+    assert ss.outcome(held, [x for x in ss.signals(held, "D", None, "short") if x["i"] == th][0])["reason"] == "open"
 
 
-def test_build_has_shorts_for_f_and_o_stocks_only():
+def test_build_has_shorts_for_f_and_o_stocks_only_and_they_are_never_quality_setups():
     from datetime import datetime
-    c = _downtrend(300)
-    o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-    sma = pd.Series(c).rolling(21).mean().to_numpy()
-    t = 299
-    o[t], c[t], h[t], l[t] = sma[t] * 0.994, sma[t] * 0.984, sma[t] * 0.996, sma[t] * 0.98
-    frames = {"A": _frame(c, o, h, l), "B": _frame(c, o, h, l), "C": _frame(c, o, h, l)}
-    out = ss.build(frames, {"A": "Down", "B": "Down", "C": "Down"}, {"A"}, datetime(2025, 3, 3))
+    df, t = _short_world(n=301, t=300)
+    out = ss.build({"A": df, "B": df, "C": df}, {"A": "Down", "B": "Down", "C": "Down"}, {"A"}, datetime(2025, 3, 3))
     json.dumps(out)
-    shorts = [r for r in out["rows"] if r["side"] == "short"]
-    assert {r["symbol"] for r in shorts} == {"A"} and all(r["status"] == "waiting" and r["stop"] > r["entry"] > r["target"] for r in shorts)
-    assert shorts[0]["sector_ok"] is True and "red daily candle" in shorts[0]["reason"] and "sell below its low" in shorts[0]["reason"]
-
-
-
-
+    shorts = [r for r in out["rows"] if r["side"] == "short" and r["tf"] == "D"]
+    assert {r["symbol"] for r in shorts} == {"A"} and all(r["status"] == "waiting" and r["stop"] > r["entry"] and r["target"] is None and r["trail"] is True and r["quality"] is False for r in shorts)
+    assert "red daily candle closed under" in shorts[0]["reason"] and "sell below its low" in shorts[0]["reason"] and "a green candle closes over the average" in shorts[0]["reason"]
 
 
 def test_the_page_has_the_sma_backtest_view():
@@ -201,44 +190,44 @@ def test_the_page_has_no_trend_filters_hides_the_sector_for_the_bullish_lists_an
 
 
 
-# ---------------------------------------------------------------- the weekly long (the 30-week strategy)
-def _weekly_world(climb=115, after=9, crash=True, flat_after=3, close_under=None):
-    """A daily series built from weekly bars: a 1% a week climb, a pullback (-2.5% a week) until the close is within 2% of the 30-week average, a GREEN weekly candle on the average
-    (the signal week; the week before has the lower low), `after` weeks of climbing, then - with `crash` - a week that closes just under the average, and flat weeks after it."""
-    bars = []                                                                    # (open, high, low, close) per week
+# ---------------------------------------------------------------- the weekly crossover (long and short)
+def _weekly_world(side="long", climb=70, after=6, exit_=True, flat_after=2):
+    """A daily series built from weekly bars (5 sessions each). A 1% a week trend, a counter-move (2.5% a week) until the weekly close is past the 30-week average, a candle of the trend's colour that
+    closes back on the right side of it (the signal week), `after` weeks of trend, then - with `exit_` - a week of the wrong colour that closes through the average and a week that trades through its low
+    (high), and flat weeks. `side` mirrors everything (short = a decline, a bounce, a red week that closes under the average)."""
+    s = 1 if side == "long" else -1
+    bars = []
 
     def add(o, c, h=None, l=None):
         bars.append((o, h if h is not None else max(o, c) * 1.003, l if l is not None else min(o, c) * 0.997, c))
     p = 100.0
     for _ in range(climb):
-        add(p, p * 1.01); p *= 1.01
-    while True:                                                                  # the pullback
+        add(p, p * 1.01 ** s); p *= 1.01 ** s
+    while True:                                                                  # the counter-move: until the close is past the average
         closes = [b[3] for b in bars]
-        if p <= 1.02 * np.mean(closes[-29:]):
+        if (p < np.mean(closes[-29:])) if s > 0 else (p > np.mean(closes[-29:])):
             break
-        add(p, p * 0.975, l=p * 0.97 * 0.97); p *= 0.975
-    prev_low_week = len(bars) - 1
+        add(p, p * 0.975 ** s); p *= 0.975 ** s
     closes = [b[3] for b in bars]
     sma0 = np.mean(closes[-29:])
-    if close_under is None:
-        c = 1.03 * sma0
-        new_sma = (np.sum(closes[-29:]) + c) / 30
-        add(p, c, h=c * 1.004, l=new_sma * 1.01)                                 # the signal week: a green candle on the average, its low just above it
-    else:                                                                        # a green candle that closes `close_under` UNDER the average (the open is lower still)
-        c = (1 - close_under) * np.sum(closes[-29:]) / (30 - (1 - close_under))
-        add(c * 0.985, c, h=c * 1.004, l=c * 0.99)
+    c = sma0 * (1.03 if s > 0 else 0.97)                                          # the signal week: closes back over (under) the average
+    add(p * (0.97 if s > 0 else 1.03), c, h=c * 1.004, l=c * 0.99) if s > 0 else add(p * 1.03, c, h=c * 1.01, l=c * 0.996)
     p = c
     sig_week = len(bars) - 1
     for _ in range(after):
-        add(p, p * 1.01); p *= 1.01
-    if crash:
+        add(p, p * 1.01 ** s); p *= 1.01 ** s
+    if exit_:
         closes = [b[3] for b in bars]
-        sma_now = (np.sum(closes[-29:]) + 0.0) / 29
-        cc = 0.985 * sma_now
-        add(p, cc, h=p * 1.001, l=cc * 0.998); p = cc
+        sma_now = np.sum(closes[-29:]) / 29
+        cc = sma_now * (0.985 if s > 0 else 1.015)                                # a week of the wrong colour that closes through the average
+        add(p, cc, h=p * 1.001, l=cc * 0.998) if s > 0 else add(p, cc, h=cc * 1.002, l=p * 0.999)
+        red_low, red_high = bars[-1][2], bars[-1][1]
+        p = cc
+        add(p, p * (0.99 if s > 0 else 1.01), h=p * 1.001 if s > 0 else p * 1.012, l=red_low * 0.99 if s > 0 else p * 0.999)       # the next week trades through the red (green) week's low (high)
+        p = bars[-1][3]
     for _ in range(flat_after):
         add(p, p, h=p * 1.001, l=p * 0.999)
-    O, H, L, C, idx = [], [], [], [], []
+    O, H, L, C = [], [], [], []
     days = pd.bdate_range("2021-01-04", periods=5 * len(bars))
     for k, (o, h, l, c_) in enumerate(bars):
         for d in range(5):
@@ -247,56 +236,69 @@ def _weekly_world(climb=115, after=9, crash=True, flat_after=3, close_under=None
             hi = h if d == 1 else max(op, cl) * 1.0005
             lo = l if d == 2 else min(op, cl) * 0.9995
             O.append(op); H.append(max(hi, op, cl)); L.append(min(lo, op, cl)); C.append(cl)
-    return pd.DataFrame({"open": O, "high": H, "low": L, "close": C, "volume": 1e6}, index=days), sig_week, prev_low_week, len(bars)
+    return pd.DataFrame({"open": O, "high": H, "low": L, "close": C, "volume": 1e6}, index=days), sig_week, len(bars)
 
 
-def test_the_weekly_long_stop_is_the_lower_of_the_two_lows_and_there_is_no_target_or_sector_test():
-    df, w, prev, _ = _weekly_world()
+def _wk_signal(df, side, w):
     wk = ss.weekly_bars(df.set_axis(pd.DatetimeIndex(df.index).normalize()))
-    sigs = [s for s in ss.signals(df, "W", None, "long") if s["w"] == w]
+    sigs = [x for x in ss.signals(df, "W", None, side) if x["date"] == wk.index[w]]
+    return wk, sigs
+
+
+def test_a_green_weekly_close_over_the_30_week_average_after_a_close_under_it_is_a_long_signal_with_the_lower_of_two_lows_as_the_stop():
+    df, w, _ = _weekly_world("long")
+    wk, sigs = _wk_signal(df, "long", w)
     assert len(sigs) == 1
     s = sigs[0]
+    wsma = wk["close"].rolling(30).mean().to_numpy()
+    assert wk["close"].iloc[w] > wk["open"].iloc[w] and wk["close"].iloc[w] > wsma[w] and wk["close"].iloc[w - 1] <= wsma[w - 1]
     low_week, low_prev = float(wk["low"].iloc[w]), float(wk["low"].iloc[w - 1])
-    assert low_prev < low_week and abs(s["stop"] - low_prev * (1 - ss.STOP_BUFFER)) < 1e-9          # the previous week's lower low sets the stop
-    assert abs(s["entry"] - float(wk["high"].iloc[w])) < 1e-9
-    assert s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None and s["reward_pct"] is None
-    assert 1.0 <= s["risk_pct"] <= 8.0 and s["sector_ok"] is False                                   # signalled without any sector flag
+    assert abs(s["stop"] - min(low_week, low_prev) * (1 - ss.STOP_BUFFER)) < 1e-9 and abs(s["entry"] - float(wk["high"].iloc[w])) < 1e-9
+    assert s["tf"] == "W" and s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None and s["reward_pct"] is None and 0.5 <= s["risk_pct"] <= 25.0
+    assert not [x for x in ss.signals(df, "W", None, "short") if x["date"] == wk.index[w]]
+    assert not [x for x in ss.signals(df, "W", None, "long") if x["date"] == wk.index[w + 1]]      # the next week is already above the average: no second signal
 
 
-def test_the_weekly_long_holds_until_a_weekly_close_under_the_average_and_sells_at_the_next_open():
-    df, w, _, nweeks = _weekly_world()
-    s = [x for x in ss.signals(df, "W", None, "long") if x["w"] == w][0]
-    tr = ss.outcome(df, s)
-    assert tr["reason"] == "trail" and tr["entry"] >= s["entry"]
+def test_the_weekly_long_is_sold_after_a_red_weekly_close_under_the_average_when_the_next_week_breaks_its_low():
+    df, w, _ = _weekly_world("long")
+    wk, sigs = _wk_signal(df, "long", w)
+    tr = ss.outcome(df, sigs[0])
+    assert tr["reason"] == "trail" and tr["entry"] >= sigs[0]["entry"]
     dates = pd.DatetimeIndex(df.index)
-    wk_end = dates[tr["exit_i"] - 1]
-    assert wk_end.day_of_week == 4 and dates[tr["exit_i"]].day_of_week == 0                              # sold at the open of the Monday after a Friday close under the average
-    assert abs(tr["exit"] - float(df["open"].iloc[tr["exit_i"]])) < 1e-9
-    wk, wsma = ss._weekly(df)
-    last = [i for i in range(len(wk)) if wk.index[i] <= wk_end][-1]
-    assert wk["close"].iloc[last] < wsma[last]                                                       # that week closed under the 30-week average
-    assert all(wk["close"].iloc[j] >= wsma[j] for j in range(w + 1, last))                           # and no earlier week did since the entry
-    pct, r = ss.pct_and_r(tr, s)
-    assert pct > 0 and r > 0
-
-
-def test_the_weekly_long_stop_comes_first_and_an_uncrashed_trade_is_still_open():
-    df, w, _, _ = _weekly_world()
-    s = [x for x in ss.signals(df, "W", None, "long") if x["w"] == w][0]
+    assert dates[tr["exit_i"]].day_of_week <= 4 and dates[tr["entry_i"]] > wk.index[w]             # filled in the week after the signal
+    red = [j for j in range(w + 1, len(wk)) if wk["close"].iloc[j] < wk["open"].iloc[j] and wk["close"].iloc[j] < wk["close"].rolling(30).mean().iloc[j]][0]
+    assert dates[tr["exit_i"]] > wk.index[red]                                                      # after that red week closed
+    assert abs(tr["exit"] - min(float(wk["low"].iloc[red]), float(df["open"].iloc[tr["exit_i"]]))) < 1e-9
+    held, w2, _ = _weekly_world("long", exit_=False, flat_after=0)
+    s2 = _wk_signal(held, "long", w2)[1][0]
+    t2 = ss.outcome(held, s2)
+    assert t2["reason"] == "open"                                                                   # still above the average: still held
     broken = df.copy()
-    e = ss.outcome(df, s)["entry_i"]
-    broken.iloc[e + 6, broken.columns.get_loc("low")] = s["stop"] * 0.99                              # a few sessions in, a low through the stop
-    t2 = ss.outcome(broken, s)
-    assert t2["reason"] == "stop" and t2["exit_i"] == e + 6 and abs(t2["exit"] - s["stop"]) < 1e-9
-    held, w2, _, _ = _weekly_world(crash=False, flat_after=0)
-    s3 = [x for x in ss.signals(held, "W", None, "long") if x["w"] == w2][0]
-    t3 = ss.outcome(held, s3)
-    assert t3["reason"] == "open" and not t3.get("exit_due")                                         # still above the average: still held
+    e = ss.outcome(df, sigs[0])["entry_i"]
+    broken.iloc[e + 6, broken.columns.get_loc("low")] = sigs[0]["stop"] * 0.99                      # a low through the stop a few sessions in
+    t3 = ss.outcome(broken, sigs[0])
+    assert t3["reason"] == "stop" and t3["exit_i"] == e + 6 and abs(t3["exit"] - sigs[0]["stop"]) < 1e-9
+
+
+def test_the_weekly_short_is_the_mirror_with_the_stop_above_the_higher_of_two_highs_and_a_cover_after_a_green_week_over_the_average():
+    df, w, _ = _weekly_world("short")
+    wk, sigs = _wk_signal(df, "short", w)
+    assert len(sigs) == 1
+    s = sigs[0]
+    wsma = wk["close"].rolling(30).mean().to_numpy()
+    assert wk["close"].iloc[w] < wk["open"].iloc[w] and wk["close"].iloc[w] < wsma[w] and wk["close"].iloc[w - 1] >= wsma[w - 1]
+    assert abs(s["entry"] - float(wk["low"].iloc[w])) < 1e-9 and abs(s["stop"] - max(float(wk["high"].iloc[w]), float(wk["high"].iloc[w - 1])) * (1 + ss.STOP_BUFFER)) < 1e-9
+    assert s["stop"] > s["entry"] and s["target"] is None
+    tr = ss.outcome(df, s)
+    assert tr["reason"] == "trail" and tr["exit"] >= tr["entry"] * 0.5 and tr["exit_i"] > tr["entry_i"]
+    green = [j for j in range(w + 1, len(wk)) if wk["close"].iloc[j] > wk["open"].iloc[j] and wk["close"].iloc[j] > wk["close"].rolling(30).mean().iloc[j]][0]
+    assert pd.DatetimeIndex(df.index)[tr["exit_i"]] > wk.index[green] and tr["exit"] >= max(float(wk["high"].iloc[green]), 0) - 1e-9 or tr["exit"] == float(df["open"].iloc[tr["exit_i"]])
+    assert not [x for x in ss.signals(df, "W", None, "long") if x["date"] == wk.index[w]]
 
 
 def test_market_breadth_is_the_share_of_stocks_above_their_own_30_week_average():
-    up, down = _weekly_world(crash=False, flat_after=0)[0], _weekly_world(crash=False, flat_after=0)[0]
-    down = down.assign(open=down["open"].to_numpy()[::-1], high=down["high"].to_numpy()[::-1], low=down["low"].to_numpy()[::-1], close=down["close"].to_numpy()[::-1])
+    up = _weekly_world("long", exit_=False, flat_after=0)[0]
+    down = up.assign(open=up["open"].to_numpy()[::-1], high=up["high"].to_numpy()[::-1], low=up["low"].to_numpy()[::-1], close=up["close"].to_numpy()[::-1])
     br = ss.breadth_weekly({"A": up, "B": down})
     assert br.dropna().between(0, 1).all() and ss.breadth_at(br, br.index[-1]) in (0.0, 50.0, 100.0)
     assert ss.breadth_at(None, pd.Timestamp("2022-01-07")) is None and ss.breadth_at(br, pd.Timestamp("1999-01-01")) is None
@@ -304,52 +306,41 @@ def test_market_breadth_is_the_share_of_stocks_above_their_own_30_week_average()
     assert ss.breadth_at(both_up, both_up.index[-1]) == 100.0
 
 
-def test_the_payloads_carry_the_weekly_long_with_breadth_no_target_and_the_trail_exit_code():
+def test_the_payloads_carry_the_weekly_crossovers_of_both_sides_without_target_and_the_trail_exit_code():
     from datetime import datetime
-    df, w, _, _ = _weekly_world(crash=False, flat_after=0)
-    frames = {"A": df, "B": df}
-    out = ss.build(frames, {"A": "Up", "B": "Up"}, {"A"}, datetime(2024, 1, 1))
+    df, w, nw = _weekly_world("long", exit_=False, flat_after=0, after=3)
+    out = ss.build({"A": df, "B": df}, {"A": "Up", "B": "Up"}, {"A"}, datetime(2024, 1, 1))
     json.dumps(out)
     rows = [r for r in out["rows"] if r["tf"] == "W" and r["side"] == "long"]
+    assert rows
     for r in rows:
-        assert r["trail"] is True and r["target"] is None and r["rr"] is None and r["reward_pct"] is None and r["breadth"] is not None and "sell at the next Monday's open" in r["reason"]
+        assert r["trail"] is True and r["target"] is None and r["rr"] is None and r["reward_pct"] is None and r["breadth"] is not None and "30" not in r["reason"] and "weekly" in r["reason"].lower()
     assert out["breadth_now"] is not None
-    cdf, cw, _, _ = _weekly_world()
+    sdf, sw, _ = _weekly_world("short", exit_=False, flat_after=0, after=3)
+    so = ss.build({"A": sdf, "B": sdf}, {}, {"A"}, datetime(2024, 1, 1))
+    srows = [r for r in so["rows"] if r["tf"] == "W" and r["side"] == "short"]
+    assert srows and {r["symbol"] for r in srows} == {"A"} and all(r["trail"] is True and r["target"] is None and r["stop"] > r["entry"] and r["quality"] is False for r in srows)
+    cdf, cw, _ = _weekly_world("long")
     hist = ss.history({"A": cdf, "B": cdf}, {}, {"A"})
     col = {k: i for i, k in enumerate(hist["cols"])}
     wlong = [r for r in hist["rows"] if r[col["tf"]] == 1 and r[col["side"]] == 0]
     assert wlong and all(r[col["target"]] == 0 and r[col["out"]] in (0, 3) and 0 <= r[col["br"]] <= 100 for r in wlong) and any(r[col["out"]] == 3 for r in wlong)
     assert ss.HIST_OUT == ["stop", "target", "time", "trail"]
-    assert all(-1 <= r[col["br"]] <= 100 for r in hist["rows"] if r[col["tf"]] == 0)                 # the daily rows carry the daily market breadth too (-1 when unknown)
+    assert all(-1 <= r[col["br"]] <= 100 for r in hist["rows"] if r[col["tf"]] == 0)
     assert out["breadth_now_d"] is not None and out["gate_breadth"] == ss.GATE_BREADTH == 70.0
 
 
-def test_the_page_has_the_breadth_filter_the_weekly_preset_and_ignores_the_sector_for_the_weekly_long():
+def test_the_page_has_the_breadth_filter_the_weekly_preset_and_the_crossover_wording_for_the_weekly_and_bearish_lists():
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 15", "r[C.br] >= smaBrMin()",
-                   '"Sold after a weekly close under the average"', "if (r.trail) {"):
+    for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 15", "r[C.br] >= smaBrMin()"):
         assert needle in html, needle
-
-
-def test_a_green_weekly_candle_closing_just_under_the_average_is_still_support(monkeypatch):
-    near, w, _, _ = _weekly_world(close_under=0.006)
-    wk, wsma = ss._weekly(near)
-    assert wk["close"].iloc[w] < wsma[w] and wk["close"].iloc[w] > wk["open"].iloc[w]                  # green, and under the average
-    hit = [x for x in ss.signals(near, "W", None, "long") if x["w"] == w]
-    assert len(hit) == 1 and -1.0 <= hit[0]["close_pct"] < 0 and "closed 0.6% under it" in ss.reason({**hit[0], "side": "long", "tf": "W"}, ss.TF["W"])
-    assert ss.outcome(near, hit[0]) is not None
-    far, w2, _, _ = _weekly_world(close_under=0.016)                                                   # 1.6% under: too far
-    assert not [x for x in ss.signals(far, "W", None, "long") if x["w"] == w2]
-    monkeypatch.setitem(ss.TF["W"], "close_under_pct", 0.0)                                            # with the allowance at 0 the 0.6% case is not a signal either
-    assert not [x for x in ss.signals(near, "W", None, "long") if x["w"] == w]
-    on_it, w3, _, _ = _weekly_world()
-    assert [x for x in ss.signals(on_it, "W", None, "long") if x["w"] == w3]                           # a close above the average is a signal with or without the allowance
-    assert not [x for x in ss.signals(near, "D", None, "long") if x.get("close_pct") is not None]       # the daily list is untouched
+    for gone in ("Bearish resistance", "Bullish support", "Bearish support", "next Monday's open"):
+        assert gone not in html, gone
 
 
 def test_the_today_page_shows_the_market_gate_and_the_breadth_filter_covers_both_bullish_lists():
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    assert 'id="tdMkt"' in html and "breadth_now_d" in html and "gate_breadth" in html and "Market gate - CIP, trendline and positional setups" in html and "Swing crossover:" in html
+    assert 'id="tdMkt"' in html and "breadth_now_d" in html and "gate_breadth" in html and "Market gate - CIP, trendline and positional setups" in html and "Swing crossover" in html
     assert 'state.smaSide === "long" && state.smaBr !== "any"' in html and '$("smaBrLbl").hidden = state.smaSide !== "long"' in html
 
 
@@ -470,7 +461,7 @@ def test_the_backtest_list_has_the_crossover_rows_the_quality_column_and_the_col
 def test_the_weekly_quality_tag_needs_a_broad_market_and_a_mid_or_small_cap_stock():
     q = ss.weekly_quality
     assert q(70, 0.4) and q(85, 0.1) and not q(69, 0.2) and not q(80, 0.5) and not q(80, None) and not q(None, 0.1) and not q(float("nan"), 0.1)
-    df = _weekly_world()[0]
+    df = _weekly_world("long")[0]
     h = ss.history({"A": df, "B": df}, {}, {"A"})
     col = {k: i for i, k in enumerate(h["cols"])}
     assert all(r[col["q"]] in (0, 1) for r in h["rows"] if r[col["tf"]] == 1)

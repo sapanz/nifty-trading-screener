@@ -182,7 +182,9 @@ def _resolve_sma(e: dict, df: pd.DataFrame, held_until: int) -> tuple[dict, int]
     if i < 0 or i + 1 >= n:
         return {}, held_until
     p = e["plan"]
-    sig = {"i": i, "tf": "D", "date": dates[i], "entry": p["entry"], "stop": p["stop"], "target": p["target"], "side": "long", "target_kind": "trail" if p["target"] is None else "plan"}
+    if p.get("target") is not None:                                                  # an entry of the retired pullback preset that had not traded yet: its rules no longer exist
+        return {"st": "expired", "why": "rule replaced"}, held_until
+    sig = {"i": i, "tf": "D", "date": dates[i], "entry": p["entry"], "stop": p["stop"], "target": None, "side": "long", "target_kind": "trail"}
     tr = ss.outcome(df, sig)
     if tr is None:
         return {"st": "expired", "why": "not triggered"}, held_until                # the next session never traded above the signal high
