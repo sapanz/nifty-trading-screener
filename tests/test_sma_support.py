@@ -81,13 +81,6 @@ def test_the_sector_flag_needs_three_stocks_and_an_index_above_a_rising_average(
     assert ss.flag_for(flags["Down"], "D", "short") is flags["Down"]["dw"] and ss.flag_for(flags["Up"], "W", "long") is flags["Up"]["w"] and ss.flag_for(None, "D", "long") is None
 
 
-def test_the_payload_and_the_page_section():
-    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="smaSide"', 'Bearish crossover (sell, F&amp;O)', 'r.side === "short" ? "Sell below" : "Buy above"', 'id="smaSup"', 'id="smaTf"', 'id="smaVol"', "function renderSmaSupport", 'liveJson("sma_support.json", "dashboard-setups")', '"smas"'):
-        assert needle in html, needle
-    assert "sma_support.json" in (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
-
-
 
 
 # ---------------------------------------------------------------- the daily short (the mirror: a red close under the average after a close at / over it)
@@ -176,17 +169,6 @@ def test_backtest_page_reads_the_columns_the_build_writes_and_sorts_by_volume_re
     for value in ("new", "old", "best", "worst", "vr", "rr", "risk"):
         assert f'<option value="{value}"' in sel
     assert '<option value="slope"' not in sel and '<option value="trend"' not in sel
-
-
-def test_the_page_has_no_trend_filters_hides_the_sector_for_the_bullish_lists_and_sorts_the_live_list_newest_first():
-    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for gone in ('id="smaTrend"', 'id="smaW30"', "Clear uptrend", "clearOnly", "w30Only", "Steepest average", "clear_percentile", "C.sl", "C.tr", "C.wu"):
-        assert gone not in page, gone
-    for needle in ('smaSecTh', "if (!bull) tr.appendChild(el(\"td\", { \"class\": r.sector_ok", 'value="new">Newest signal first', 'value="risk">Smallest risk', "a.signal_date < b.signal_date ? 1",
-                   'tr.appendChild(cell(shortDate(r.signal_date)', '"In the trade"', 'smaQual: true' ):
-        assert needle in page, needle
-    assert "sessions ago" not in page[page.index("function renderSmaSupport"):page.index("function renderSmaSupport") + 6000]            # the signal date replaces "triggered N sessions ago"
-    assert 'smaSide: "long", smaTf: "D", smaVol: "any"' in page and "Swing crossover (quality)" in page
 
 
 
@@ -351,20 +333,6 @@ def test_the_payloads_carry_the_weekly_crossovers_of_both_sides_without_target_a
     assert out["breadth_now_d"] is not None and out["gate_breadth"] == ss.GATE_BREADTH == 70.0
 
 
-def test_the_page_has_the_breadth_filter_the_weekly_preset_and_the_crossover_wording_for_the_weekly_and_bearish_lists():
-    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 15", "r[C.br] >= smaBrMin()"):
-        assert needle in html, needle
-    for gone in ("Bearish resistance", "Bullish support", "Bearish support"):
-        assert gone not in html, gone
-
-
-def test_the_today_page_shows_the_market_gate_and_the_breadth_filter_covers_both_bullish_lists():
-    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    assert 'id="tdMkt"' in html and "breadth_now_d" in html and "gate_breadth" in html and "Market gate - CIP, trendline and positional setups" in html and "Swing crossover" in html
-    assert 'state.smaSide === "long" && state.smaBr !== "any"' in html and '$("smaBrLbl").hidden = state.smaSide !== "long"' in html
-
-
 # ---------------------------------------------------------------- the daily long (the 21-day crossover)
 def _cross_world(n=330, t=300, dip=True, after=None, vol_t=None):
     """A steady climb, a 7-session dip that takes the close under the 21-day average, then a green candle at `t` that closes back above it (the crossover). `after` = [(open, high, low, close)]
@@ -488,31 +456,6 @@ def test_the_weekly_quality_tag_needs_a_broad_market_and_a_mid_or_small_cap_stoc
     assert all(r[col["q"]] in (0, 1) for r in h["rows"] if r[col["tf"]] == 1)
 
 
-def test_quality_setups_only_is_the_default_for_both_bullish_lists_and_an_old_saved_value_does_not_override_it():
-    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    assert "paFavOnly: false, smaQual: true };" in page                                           # on by default
-    assert 'if ("smaQual2" in s) state.smaQual = !!s.smaQual2;' in page and "smaQual2: state.smaQual," in page      # saved under a new key: values saved before the change are ignored
-    assert 'var SMA_PRESET_W = { smaSide: "long", smaTf: "W", smaVol: "any", smaFo: false, smaQual: true }' in page
-    assert "No quality setup right now - the market gate is off" in page
-
-
-def test_quality_only_applies_to_the_bearish_lists_too_and_they_have_none():
-    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    assert "function smaQualOn() { return !!state.smaQual; }" in page and '$("smaQualLbl").hidden = false;' in page
-    assert "The bearish lists have no quality setups" in page and "The bearish lists have no quality trades" in page
-    df, t = _cross_world(n=301, t=300)
-    from datetime import datetime
-    out = ss.build({"A": df, "B": df}, {"A": "Up", "B": "Up"}, {"A", "B"}, datetime(2025, 3, 3))
-    assert all(r["quality"] is False for r in out["rows"] if r["side"] == "short")                  # the tag is never set on a short
-
-
-def test_there_is_no_sector_filter_so_an_unticked_quality_box_shows_every_bearish_setup():
-    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for gone in ('id="smaSec"', 'id="smaSecWrap"', "state.smaSec", 'smaSec:', '"smaSec"'):
-        assert gone not in page, gone
-    assert "smaSecTh" in page and "if (!bull) tr.appendChild(el(\"td\", { \"class\": r.sector_ok" in page          # the sector stays as information on the bearish list
-
-
 def test_every_control_wired_in_the_sma_section_exists_and_no_listener_is_left_without_an_element():
     import re
     page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
@@ -594,17 +537,53 @@ def test_build_and_history_carry_the_support_lists_with_their_own_codes():
     assert all(r[col["tf"]] in (0, 1, 2, 3) for r in h["rows"]) and all(r[col["side"]] == 0 for r in h["rows"] if r[col["tf"]] in (2, 3))
 
 
-def test_the_page_has_the_support_lists_their_presets_and_the_target_columns():
-    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('<option value="S">Daily support (pullback)</option>', '<option value="WS">Weekly support</option>', 'id="smaPresetS"', 'id="smaPresetWS"', 'function smaDaily()', "function smaSupportOn()",
-                   'if (smaSupportOn()) state.smaSide = "long";', "var hasT = state.smaTf === \"S\";", '{ D: 0, W: 1, S: 2, WS: 3 }[state.smaTf]', '<option value="target">Target hit</option>',
-                   'var SMA_PRESET_S = { smaSide: "long", smaTf: "S", smaVol: "any", smaFo: false, smaQual: true }', 'var SMA_PRESET_WS = { smaSide: "long", smaTf: "WS", smaVol: "any", smaFo: false, smaQual: true }'):
-        assert needle in html, needle
-
-
 def test_the_sma_lists_have_previous_and_next_buttons_that_step_through_the_charts_of_the_list_on_screen():
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     for needle in ("var smaCtl = [];", "function smaGo(from, step)", "function smaNavBar(idx)", "\\u25C0 Previous", "Next \\u25B6", "smaCtl[i] = { tr: tr, sym: r.symbol, show: show, hide: hide };",
                    "smaCtl[i] = { tr: tr, sym: sym, show: show, hide: hide };", 'body.textContent = ""; smaCtl = [];', "td.appendChild(smaNavBar(i));"):
         assert needle in html, needle
     assert html.count("smaCtl = [];") >= 3 and "in this list" in html                               # reset with every redraw of the live list and of the backtest list
+
+
+# ---------------------------------------------------------------- the simplified page section: four strategies, a quality box, new setups apart from the ones in progress
+def _page() -> str:
+    return (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+
+
+def test_the_section_has_one_strategy_selector_with_the_four_lists_and_none_of_the_old_controls():
+    html = _page()
+    sel = html.split('id="smaTf"')[1].split("</select>")[0]
+    assert [o for o in ("Swing crossover", "Swing support", "Weekly crossover", "Weekly support") if o in sel] == ["Swing crossover", "Swing support", "Weekly crossover", "Weekly support"]
+    for needle in ('id="smaSup"', 'id="smaQual"', 'id="smaVol"', 'id="smaFo"', "function renderSmaSupport", 'liveJson("sma_support.json", "dashboard-setups")', '"smas"'):
+        assert needle in html, needle
+    section = html[html.index('id="smaSup"'):html.index('id="momNear"')] + html[html.index("function smaDaily()"):html.index("function noN(")] + html[html.index("function renderSmaSupport()"):html.index("function renderSmaSupport()") + 7000]
+    for gone in ('id="smaSide"', 'id="smaBr"', 'id="smaBrLbl"', 'id="smaPreset', "SMA_PRESET", "smaBrMin", "smaSecTh", "Bearish", "Direction", "state.smaSide", "state.smaBr", "smaSupportOn", "smaWeeklyLong", 'id="smaEntryH"'):
+        assert gone not in section, gone
+    assert "sma_support.json" in (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
+
+
+def test_quality_setups_only_is_on_by_default_and_an_old_saved_value_does_not_override_it():
+    page = _page()
+    assert "paFavOnly: false, smaQual: true };" in page and 'if ("smaQual2" in s) state.smaQual = !!s.smaQual2;' in page and "smaQual2: state.smaQual," in page
+    assert 'smaTf: "D", smaVol: "any", smaVolH: "any"' in page and 'id="smaQualLbl" title=' in page and "hidden title" not in page
+    assert "No new quality setup right now - the market gate is off" in page
+
+
+def test_todays_setups_are_in_two_groups_and_the_volume_filter_only_applies_to_the_new_ones():
+    page = _page()
+    body = page[page.index("function smaRowsList()"):page.index("var smaCtl = [];")]
+    assert 'r.status === "waiting" && (!vth || (r.vr !== null && r.vr >= vth))' in body and 'r.status !== "waiting"' in body and "fresh:" in body and "prog:" in body
+    assert body.count("vth") == 3                                                                              # defined, and used once - in the new group
+    for needle in ('"New setups - the stop order is waiting ("', '"In progress - already triggered, not yet stopped or exited ("', "lists.fresh.forEach(row);", "lists.prog.forEach(row);", '" new · "', '" in progress"',
+                   "No new setup passes the volume filter", 'label class="smaLive">Volume of new setups'):
+        assert needle in page, needle
+    assert 'label class="smaHist" hidden>Volume <select id="smaVolH"' in page                                  # the backtest has its own volume filter
+
+
+def test_the_support_list_columns_and_the_backtest_codes_are_on_the_page():
+    html = _page()
+    for needle in ("var hasT = state.smaTf === \"S\";", '{ D: 0, W: 1, S: 2, WS: 3 }[state.smaTf]', '<option value="target">Target hit</option>', 'var SMA_NAMES = { D: "Swing crossover", S: "Swing support", W: "Weekly crossover", WS: "Weekly support" };',
+                   'id="smaTgtH"', "Sold at the open after a weekly close under the average", "Market gate - CIP, trendline and positional setups", 'id="tdMkt"'):
+        assert needle in html, needle
+    for gone in ("Bearish resistance", "Bullish support", "Bearish support"):
+        assert gone not in html, gone
