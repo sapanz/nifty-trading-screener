@@ -618,3 +618,17 @@ def test_the_arrow_keys_step_through_the_open_sma_chart_like_the_buttons_and_lea
         assert needle in html, needle
     assert html.count("smaCtl = []; smaCur = -1;") == 2                                              # both lists reset it with every redraw
     assert html.index("paStep(e.key") < html.index("smaGo(smaCur, e.key")                           # the Price action chart keeps priority when it is the one open
+
+
+def test_sector_support_is_a_filter_and_a_column_in_both_views_and_off_by_default():
+    html = _page()
+    for needle in ('id="smaSec"', '<option value="any">Any</option><option value="yes">Required</option>', 'state.smaSec !== "yes" || r.sector_ok', 'state.smaSec !== "yes" || r[C.sec] === 1', 'smaSec: "any"', "smaSec: state.smaSec",
+                   '["smaSec", "value"]', '>Sector</th>', "d.sectors[sym]", "r.sector_known"):
+        assert needle in html, needle
+    assert html.count('>Sector</th>') == 2                                                        # in the live table and in the backtest table
+    from datetime import datetime
+    df, t = _cross_world(n=301, t=300)
+    sectors = {"A": "Up", "B": "Up", "C": "Up"}
+    out = ss.build({"A": df, "B": df, "C": df}, sectors, set(), datetime(2025, 3, 3))
+    rows = [r for r in out["rows"] if r["tf"] == "D"]
+    assert rows and all("sector_ok" in r and "sector_known" in r and r["sector"] == "Up" and r["sector_known"] is True for r in rows)       # three stocks make a sector
