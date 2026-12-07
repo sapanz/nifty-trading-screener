@@ -1561,6 +1561,21 @@
     var key = { "new": function (a, b) { return a.signal_date < b.signal_date ? 1 : a.signal_date > b.signal_date ? -1 : 0; }, vr: function (a, b) { return (b.vr || 0) - (a.vr || 0); }, risk: function (a, b) { return a.risk_pct - b.risk_pct; } }[state.smaSort] || function () { return 0; };
     return rows.slice().sort(function (a, b) { return key(a, b) || a.risk_pct - b.risk_pct; });
   }
+  var smaCtl = [];                                                  // the rows of the list on screen (live or backtest), each with show() / hide(): Previous / Next step through them without closing the list
+  function smaGo(from, step) {
+    var to = from + step; if (to < 0 || to >= smaCtl.length) return;
+    smaCtl[from].hide(); smaCtl[to].show();
+    smaCtl[to].tr.scrollIntoView({ block: "center" });
+  }
+  function smaNavBar(idx) {
+    var nav = el("div", { "class": "paNav2" }), n = smaCtl.length;
+    var prev = el("button", { type: "button", title: idx > 0 ? smaCtl[idx - 1].sym : "" }, "\u25C0 Previous"), nex = el("button", { type: "button", title: idx < n - 1 ? smaCtl[idx + 1].sym : "" }, "Next \u25B6");
+    prev.disabled = idx <= 0; nex.disabled = idx >= n - 1;
+    prev.addEventListener("click", function (e) { e.stopPropagation(); smaGo(idx, -1); }); nex.addEventListener("click", function (e) { e.stopPropagation(); smaGo(idx, 1); });
+    nav.appendChild(prev); nav.appendChild(nex);
+    nav.appendChild(el("span", null, (idx + 1) + " of " + n + " in this list" + (idx < n - 1 ? " \u00B7 next: " + smaCtl[idx + 1].sym : "")));
+    return nav;
+  }
   function smaChart(r) {
     var c = r.candles, m = c.c.length, PAD = 10, N = m + PAD, W = 720, H = 300, L = 52, R = 126, T = 10, B = 22, pw = W - L - R, ph = H - T - B;
     var lo = Math.min(r.stop, r.entry), hi = Math.max(r.target || r.entry, r.entry);
@@ -1656,7 +1671,7 @@
   function renderSmaHist() {
     var C = SMA_COL, body = $("smaHistRows"), stats = $("smaHistStats"), d = state.smaHist, daily = smaDaily(), bull = state.smaSide === "long";
     Array.prototype.forEach.call(document.querySelectorAll("#smaSup .smaSecTh"), function (n) { n.hidden = bull; });
-    body.textContent = "";
+    body.textContent = ""; smaCtl = [];
     if (d === null || d === undefined) { loadSmaHist(); stats.textContent = "Loading past trades…"; $("smaCount").textContent = ""; return; }
     if (d === false) { stats.textContent = "The backtest list is built with the Price action build - it is not published yet."; $("smaCount").textContent = ""; return; }
     var rows = smaHistList(), show = parseInt(state.smaShow, 10) || rows.length, shown = rows.slice(0, show);
@@ -1683,13 +1698,16 @@
       tr.appendChild(el("td", { "class": cls(r[C.pct]) }, (r[C.pct] > 0 ? "+" : "") + r[C.pct].toFixed(2) + "%")); tr.appendChild(el("td", { "class": cls(r[C.r]) }, (r[C.r] > 0 ? "+" : "") + r[C.r].toFixed(2)));
       tr.appendChild(cell(r[C.vr].toFixed(1) + "×"));
       var open = null;
-      var toggle = function () {
-        if (open) { open.remove(); open = null; return; }
-        open = el("tr"); var td = el("td", { colspan: bull ? "11" : "12", "class": "cr" }); td.appendChild(el("div", { "class": "oiNote" }, "Loading the chart…")); open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
-        var done = function (cd) { if (!open) return; td.textContent = ""; td.appendChild(smaTradeChart(r, cd)); };
+      var hide = function () { if (open) { open.remove(); open = null; } };
+      var show = function () {
+        if (open) return;
+        open = el("tr"); var td = el("td", { colspan: bull ? "11" : "12", "class": "cr" }), box = el("div", null, el("div", { "class": "oiNote" }, "Loading the chart…")); td.appendChild(smaNavBar(i)); td.appendChild(box); open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
+        var done = function (cd) { if (!open) return; box.textContent = ""; box.appendChild(smaTradeChart(r, cd)); };
         if (state.smaHC[sym]) done(state.smaHC[sym]);
-        else liveJson("sma_hist/c/" + encodeURIComponent(sym) + ".json", "dashboard-setups").then(function (raw) { var cd = { d: raw.o.map(dayIso), c: raw.c }; state.smaHC[sym] = cd; done(cd); }).catch(function () { if (open) td.textContent = "The chart for this stock is not available."; });
+        else liveJson("sma_hist/c/" + encodeURIComponent(sym) + ".json", "dashboard-setups").then(function (raw) { var cd = { d: raw.o.map(dayIso), c: raw.c }; state.smaHC[sym] = cd; done(cd); }).catch(function () { if (open) box.textContent = "The chart for this stock is not available."; });
       };
+      var toggle = function () { if (open) hide(); else show(); };
+      smaCtl[i] = { tr: tr, sym: sym, show: show, hide: hide };
       tr.addEventListener("click", toggle); tr.addEventListener("keydown", function (e) { if (e.key === "Enter") toggle(); });
       body.appendChild(tr);
     });
@@ -1876,7 +1894,7 @@
     Array.prototype.forEach.call(sec.querySelectorAll(".smaHist"), function (n) { n.hidden = !histView; }); Array.prototype.forEach.call(sec.querySelectorAll(".smaLive"), function (n) { n.hidden = histView; });
     ["smaSide", "smaTf", "smaVol", "smaBr", "smaSort", "smaYear", "smaResult", "smaShow", "smaHSort"].forEach(function (k) { if ($(k)) $(k).value = state[k]; }); $("smaBrLbl").hidden = state.smaSide !== "long"; $("smaQualLbl").hidden = false; $("smaQual").checked = !!state.smaQual; $("smaFo").checked = state.smaFo; $("smaPresetFo").setAttribute("aria-pressed", String(smaPresetOn())); $("smaPresetW").setAttribute("aria-pressed", String(smaPresetWOn())); $("smaPresetS").setAttribute("aria-pressed", String(smaPresetSOn())); $("smaPresetWS").setAttribute("aria-pressed", String(smaPresetWSOn()));
     if (histView) { renderSmaHist(); return; }
-    var body = $("smaRows"); body.textContent = "";
+    var body = $("smaRows"); body.textContent = ""; smaCtl = [];
     var d = state.sma, daily = smaDaily(), bull = state.smaSide === "long";
     Array.prototype.forEach.call(document.querySelectorAll("#smaSup .smaSecTh"), function (n) { n.hidden = bull; });
     $("smaEntryH").textContent = bull ? "Buy above" : "Sell below"; 
@@ -1909,10 +1927,13 @@
       }
       tr.appendChild(r.vr !== null ? el("td", r.vr >= 1.5 ? { style: "font-weight:700" } : null, r.vr.toFixed(1) + "×") : cell("-", true));
       var open = null;
-      var toggle = function () {
-        if (open) { open.remove(); open = null; return; }
-        open = el("tr"); var td = el("td", { colspan: colspan, "class": "cr" }); td.appendChild(smaChart(r)); td.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px" }, noN(r.reason))); open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
+      var hide = function () { if (open) { open.remove(); open = null; } };
+      var show = function () {
+        if (open) return;
+        open = el("tr"); var td = el("td", { colspan: colspan, "class": "cr" }); td.appendChild(smaNavBar(i)); td.appendChild(smaChart(r)); td.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px" }, noN(r.reason))); open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
       };
+      var toggle = function () { if (open) hide(); else show(); };
+      smaCtl[i] = { tr: tr, sym: r.symbol, show: show, hide: hide };
       tr.addEventListener("click", toggle); tr.addEventListener("keydown", function (e) { if (e.key === "Enter") toggle(); });
       body.appendChild(tr);
     });

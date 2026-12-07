@@ -600,3 +600,11 @@ def test_the_page_has_the_support_lists_their_presets_and_the_target_columns():
                    'if (smaSupportOn()) state.smaSide = "long";', "var hasT = state.smaTf === \"S\";", '{ D: 0, W: 1, S: 2, WS: 3 }[state.smaTf]', '<option value="target">Target hit</option>',
                    'var SMA_PRESET_S = { smaSide: "long", smaTf: "S", smaVol: "any", smaFo: false, smaQual: true }', 'var SMA_PRESET_WS = { smaSide: "long", smaTf: "WS", smaVol: "any", smaFo: false, smaQual: true }'):
         assert needle in html, needle
+
+
+def test_the_sma_lists_have_previous_and_next_buttons_that_step_through_the_charts_of_the_list_on_screen():
+    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ("var smaCtl = [];", "function smaGo(from, step)", "function smaNavBar(idx)", "\\u25C0 Previous", "Next \\u25B6", "smaCtl[i] = { tr: tr, sym: r.symbol, show: show, hide: hide };",
+                   "smaCtl[i] = { tr: tr, sym: sym, show: show, hide: hide };", 'body.textContent = ""; smaCtl = [];', "td.appendChild(smaNavBar(i));"):
+        assert needle in html, needle
+    assert html.count("smaCtl = [];") >= 3 and "in this list" in html                               # reset with every redraw of the live list and of the backtest list
