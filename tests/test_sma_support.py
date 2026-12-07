@@ -610,3 +610,11 @@ def test_steepest_average_is_a_filter_a_sort_and_a_column_in_both_views():
     assert h["rows"] and all(isinstance(r[col["sl"]], float) for r in h["rows"])
     sig = [x for x in ss.signals(df, "D", None) if x["i"] == 300][0]
     assert abs(sig["slope"] - (df["close"].rolling(21).mean().iloc[300] / df["close"].rolling(21).mean().iloc[290] - 1) * 100) < 1e-9
+
+
+def test_the_arrow_keys_step_through_the_open_sma_chart_like_the_buttons_and_leave_the_form_fields_alone():
+    html = _page()
+    for needle in ("var smaCur = -1;", "smaCur = i;", "if (smaCur === i) smaCur = -1;", "else if (smaCur >= 0 && !state.paHist && !state.sel", '!/^(INPUT|SELECT|TEXTAREA)$/.test(', "smaGo(smaCur, e.key === \"ArrowLeft\" ? -1 : 1)"):
+        assert needle in html, needle
+    assert html.count("smaCtl = []; smaCur = -1;") == 2                                              # both lists reset it with every redraw
+    assert html.index("paStep(e.key") < html.index("smaGo(smaCur, e.key")                           # the Price action chart keeps priority when it is the one open

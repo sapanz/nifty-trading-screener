@@ -1563,6 +1563,7 @@
     var order = function (list) { return list.slice().sort(function (a, b) { return key(a, b) || a.risk_pct - b.risk_pct; }); };
     return { fresh: order(base.filter(function (r) { return r.status === "waiting" && (!vth || (r.vr !== null && r.vr >= vth)); })), prog: order(base.filter(function (r) { return r.status !== "waiting"; })), all: mine.length };
   }
+  var smaCur = -1;                                                  // the row whose chart was opened last (the arrow keys step from it)
   var smaCtl = [];                                                  // the rows of the list on screen (live or backtest), each with show() / hide(): Previous / Next step through them without closing the list
   function smaGo(from, step) {
     var to = from + step; if (to < 0 || to >= smaCtl.length) return;
@@ -1672,7 +1673,7 @@
   }
   function renderSmaHist() {
     var C = SMA_COL, body = $("smaHistRows"), stats = $("smaHistStats"), d = state.smaHist, daily = smaDaily(), bull = true;
-    body.textContent = ""; smaCtl = [];
+    body.textContent = ""; smaCtl = []; smaCur = -1;
     if (d === null || d === undefined) { loadSmaHist(); stats.textContent = "Loading past trades…"; $("smaCount").textContent = ""; return; }
     if (d === false) { stats.textContent = "The backtest list is built with the Price action build - it is not published yet."; $("smaCount").textContent = ""; return; }
     var rows = smaHistList(), show = parseInt(state.smaShow, 10) || rows.length, shown = rows.slice(0, show);
@@ -1698,9 +1699,10 @@
       tr.appendChild(el("td", { "class": cls(r[C.pct]) }, (r[C.pct] > 0 ? "+" : "") + r[C.pct].toFixed(2) + "%")); tr.appendChild(el("td", { "class": cls(r[C.r]) }, (r[C.r] > 0 ? "+" : "") + r[C.r].toFixed(2)));
       tr.appendChild(cell(r[C.vr].toFixed(1) + "×")); tr.appendChild(r[C.sl] === undefined ? cell("-", true) : cell((r[C.sl] > 0 ? "+" : "") + r[C.sl].toFixed(1) + "%"));
       var open = null;
-      var hide = function () { if (open) { open.remove(); open = null; } };
+      var hide = function () { if (open) { open.remove(); open = null; if (smaCur === i) smaCur = -1; } };
       var show = function () {
         if (open) return;
+        smaCur = i;
         open = el("tr"); var td = el("td", { colspan: "13", "class": "cr" }), box = el("div", null, el("div", { "class": "oiNote" }, "Loading the chart…")); td.appendChild(smaNavBar(i)); td.appendChild(box); open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
         var done = function (cd) { if (!open) return; box.textContent = ""; box.appendChild(smaTradeChart(r, cd)); };
         if (state.smaHC[sym]) done(state.smaHC[sym]);
@@ -1887,7 +1889,7 @@
     ["smaTf", "smaVol", "smaVolH", "smaSlope", "smaSort", "smaYear", "smaResult", "smaShow", "smaHSort"].forEach(function (k) { if ($(k)) $(k).value = state[k]; });
     $("smaQual").checked = !!state.smaQual; $("smaFo").checked = state.smaFo;
     if (histView) { renderSmaHist(); return; }
-    var body = $("smaRows"); body.textContent = ""; smaCtl = [];
+    var body = $("smaRows"); body.textContent = ""; smaCtl = []; smaCur = -1;
     var d = state.sma, daily = smaDaily();
     if (["new", "risk", "vr", "steep"].indexOf(state.smaSort) < 0) state.smaSort = "new"; $("smaSort").value = state.smaSort;
     var hasT = state.smaTf === "S";                                                              // the swing support list has a target (and so a reward and a reward : risk)
@@ -1918,9 +1920,10 @@
       tr.appendChild(cell(r.slope === null || r.slope === undefined ? "-" : (r.slope > 0 ? "+" : "") + r.slope.toFixed(1) + "%", r.slope === null || r.slope === undefined));
       tr.appendChild(r.vr !== null ? el("td", r.vr >= 1.5 ? { style: "font-weight:700" } : null, r.vr.toFixed(1) + "×") : cell("-", true));
       var open = null;
-      var hide = function () { if (open) { open.remove(); open = null; } };
+      var hide = function () { if (open) { open.remove(); open = null; if (smaCur === i) smaCur = -1; } };
       var show = function () {
         if (open) return;
+        smaCur = i;
         open = el("tr"); var td = el("td", { colspan: colspan, "class": "cr" }); td.appendChild(smaNavBar(i)); td.appendChild(smaChart(r)); td.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px" }, noN(r.reason))); open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
       };
       var toggle = function () { if (open) hide(); else show(); };
@@ -2974,7 +2977,8 @@
   $("oiClose").addEventListener("click", closeOi);
   $("oiOverlay").addEventListener("click", function (e) { if (e.target === $("oiOverlay")) closeOi(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && (state.sel || state.paSel || state.paHist)) closeOi(); if (state.paHist && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); stepHist(e.key === "ArrowLeft" ? -1 : 1); }
-    if (state.paSel && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); paStep(e.key === "ArrowLeft" ? -1 : 1, e.key === "ArrowLeft" ? "paPrev" : "paNext"); } });
+    if (state.paSel && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); paStep(e.key === "ArrowLeft" ? -1 : 1, e.key === "ArrowLeft" ? "paPrev" : "paNext"); }
+    else if (smaCur >= 0 && !state.paHist && !state.sel && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || "") && smaCtl[smaCur]) { e.preventDefault(); smaGo(smaCur, e.key === "ArrowLeft" ? -1 : 1); } });   // a chart open in the SMA list: the arrows step through it like the Next / Previous buttons
 
   /* ---------------------------------------------------------------- Update data: run the nightly builds by hand.
      A static page cannot start a GitHub Actions workflow by itself: it needs a GitHub token. Without one, each row links to the workflow's page on GitHub
