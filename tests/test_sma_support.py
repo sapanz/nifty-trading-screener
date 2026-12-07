@@ -355,7 +355,7 @@ def test_the_page_has_the_breadth_filter_the_weekly_preset_and_the_crossover_wor
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     for needle in ('id="smaBr"', 'id="smaBrLbl"', 'id="smaPresetW"', "function smaWeeklyLong()", "function smaBrMin()", "br: 15", "r[C.br] >= smaBrMin()"):
         assert needle in html, needle
-    for gone in ("Bearish resistance", "Bullish support", "Bearish support", "next Monday's open"):
+    for gone in ("Bearish resistance", "Bullish support", "Bearish support"):
         assert gone not in html, gone
 
 
@@ -519,3 +519,84 @@ def test_every_control_wired_in_the_sma_section_exists_and_no_listener_is_left_w
     wired = re.search(r'\[\["smaQual", "checked"\].*?\]\]\.forEach', page, re.S).group(0)
     pairs = re.findall(r'\["([A-Za-z0-9]+)", "(?:value|checked)"\]', wired)
     assert len(pairs) == wired.count('", "value"]') + wired.count('", "checked"]') and all(f'id="{i}"' in page for i in pairs), pairs
+
+
+# ---------------------------------------------------------------- the support lists (kept next to the crossovers): daily 21-day support with a target, weekly 30-week support that trails
+def _support_world(n=300, t=290):
+    """A steady climb (the 21-day average rises about 0.4% a session, above the 50-day), then a green candle at `t` that takes support on the average (low 0.5% over it, close 3% over it)."""
+    c = np.array(_uptrend_with_a_pullback(n))
+    sma = pd.Series(c).rolling(21).mean().to_numpy()
+    o, h, l = np.r_[c[0], c[:-1]] * 1.0, c * 1.003, c * 0.997
+    o[t], l[t], c[t], h[t] = sma[t] * 1.02, sma[t] * 1.005, sma[t] * 1.03, sma[t] * 1.032
+    return _frame(c, o, h, l), t
+
+
+def test_a_green_candle_on_a_rising_21_day_average_in_an_uptrend_is_a_support_signal_with_a_target_and_the_old_order_mechanics():
+    df, t = _support_world()
+    sig = [x for x in ss.signals(df, "S", None, "long") if x["i"] == t]
+    assert len(sig) == 1
+    s = sig[0]
+    assert s["tf"] == "S" and abs(s["entry"] - df["high"].iloc[t]) < 1e-9 and abs(s["stop"] - df["low"].iloc[t] * 0.999) < 1e-9 and s["target"] > s["entry"] and s["target_kind"] in ("resistance", "3R")
+    assert s["rr"] >= 1.5 and 0.5 <= s["risk_pct"] <= 8.0 and s["slope"] >= 1.0
+    assert not ss.signals(df, "S", None, "short")                                                      # the support lists are long only
+    assert ss.outcome(df, s)["reason"] in ("target", "time", "stop", "open")
+    c = [100.0] * 130
+    o, h, l = list(c), [101.0] * 130, [99.0] * 130
+    h[101], l[101] = 101.5, 100.2
+    sg = {"tf": "S", "side": "long", "i": 100, "date": pd.bdate_range("2024-01-01", periods=130)[100], "entry": 101.0, "stop": 98.9, "target": 106.0, "target_kind": "3R"}
+    h[103], l[103] = 106.5, 98.5                                                                        # one candle through the target and the stop: the stop first
+    assert ss.outcome(_frame(c, o, h, l), sg)["reason"] == "stop"
+    l[103] = 100.0
+    tr = ss.outcome(_frame(c, o, h, l), sg)
+    assert tr["reason"] == "target" and tr["exit"] == 106.0 and tr["entry_i"] == 101
+    pct, r = ss.pct_and_r(tr, sg)
+    assert abs(pct - ((106 / 101 - 1) * 100 - 0.10)) < 1e-9 and r > 0
+    h[101] = 100.9                                                                                      # never trades above the high on the next session: no trade
+    assert ss.outcome(_frame(c, o, h, l), sg) is None
+    # a candle that does not touch the average, or a red one, is no signal
+    far = df.copy(); far.iloc[t, far.columns.get_loc("low")] = float(df["low"].iloc[t]) * 1.04
+    assert not [x for x in ss.signals(far, "S", None, "long") if x["i"] == t]
+
+
+def test_the_weekly_support_trails_with_the_lower_of_two_lows_as_the_stop_and_no_target():
+    df, w, _ = _weekly_world("long", exit_=False, flat_after=0, after=3)
+    wk = ss.weekly_bars(df.set_axis(pd.DatetimeIndex(df.index).normalize()))
+    sigs = ss.signals(df, "WS", None, "long")
+    assert sigs and not ss.signals(df, "WS", None, "short")
+    s = sigs[0]
+    k = list(wk.index).index(s["date"])
+    assert abs(s["stop"] - min(float(wk["low"].iloc[k]), float(wk["low"].iloc[k - 1])) * (1 - ss.STOP_BUFFER)) < 1e-9 and abs(s["entry"] - float(wk["high"].iloc[k])) < 1e-9
+    assert s["target"] is None and s["target_kind"] == "trail" and 1.0 <= s["risk_pct"] <= 8.0 and s["slope"] >= 1.0
+    df2, w2, _ = _weekly_world("long")                                                                  # with the later weekly close under the average: sold at the next open
+    s2 = ss.signals(df2, "WS", None, "long")[0]
+    tr = ss.outcome(df2, s2)
+    assert tr["reason"] in ("trail", "stop") and tr["exit_i"] > tr["entry_i"]
+
+
+def test_build_and_history_carry_the_support_lists_with_their_own_codes():
+    from datetime import datetime
+    df, t = _support_world(n=291, t=290)
+    out = ss.build({"A": df, "B": df}, {}, {"A"}, datetime(2025, 3, 3))
+    sup = [r for r in out["rows"] if r["tf"] == "S"]
+    assert sup and all(r["side"] == "long" and r["trail"] is False and r["target"] > r["entry"] and r["rr"] >= 1.5 and r["reward_pct"] > 0 and isinstance(r["quality"], bool) and r["status"] == "waiting" for r in sup)
+    assert "target" in sup[0]["reason"] and set(out["defaults"]) == {"D", "W", "S", "WS"} and not [r for r in out["rows"] if r["tf"] in ("S", "WS") and r["side"] == "short"]
+    wdf, _, _ = _weekly_world("long", exit_=False, flat_after=0, after=3)
+    wo = ss.build({"A": wdf, "B": wdf}, {}, {"A"}, datetime(2024, 1, 1))
+    wsr = [r for r in wo["rows"] if r["tf"] == "WS"]
+    assert wsr and all(r["trail"] is True and r["target"] is None and "weekly" in r["reason"] and r["breadth"] is not None for r in wsr)
+    json.dumps(wo)
+    cdf, _ = _support_world(n=330, t=300)
+    for k in range(301, 330):
+        pass
+    h = ss.history({"A": cdf, "B": cdf}, {}, {"A"})
+    col = {k: i for i, k in enumerate(h["cols"])}
+    assert ss.HIST_TF == {"D": 0, "W": 1, "S": 2, "WS": 3} and h["cols"] == ss.HIST_COLS
+    assert all(r[col["tf"]] in (0, 1, 2, 3) for r in h["rows"]) and all(r[col["side"]] == 0 for r in h["rows"] if r[col["tf"]] in (2, 3))
+
+
+def test_the_page_has_the_support_lists_their_presets_and_the_target_columns():
+    html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('<option value="S">Daily support (pullback)</option>', '<option value="WS">Weekly support</option>', 'id="smaPresetS"', 'id="smaPresetWS"', 'function smaDaily()', "function smaSupportOn()",
+                   'if (smaSupportOn()) state.smaSide = "long";', "var hasT = state.smaTf === \"S\";", '{ D: 0, W: 1, S: 2, WS: 3 }[state.smaTf]', '<option value="target">Target hit</option>',
+                   'var SMA_PRESET_S = { smaSide: "long", smaTf: "S", smaVol: "any", smaFo: false, smaQual: true }', 'var SMA_PRESET_WS = { smaSide: "long", smaTf: "WS", smaVol: "any", smaFo: false, smaQual: true }'):
+        assert needle in html, needle
