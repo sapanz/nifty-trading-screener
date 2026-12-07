@@ -34,9 +34,6 @@ def setup_name(kind: str, side: str, geo: dict) -> str:
     """The setup's name as shown: a triangle says which."""
     if kind == "triangle":
         return f"{geo['shape']} triangle breakout"
-    if kind == "retest":
-        src = {"range": "Range", "zone": "Zone", "trendline": "Trendline"}.get(geo.get("source"), "Range")
-        return f"{src} breakout retest" if side == "long" else f"{src} breakdown retest (short)"
     return pa.NAMES[(kind, side)]
 
 
@@ -97,7 +94,7 @@ def _model_summary(listed: pd.DataFrame, model: dict | None, v: dict | None, cal
         return out
     out.update(all=stat(listed), first=listed["date"].min().strftime("%Y-%m-%d"), last=listed["date"].max().strftime("%Y-%m-%d"), stocks=int(listed["symbol"].nunique()),
                by_kind=[{"kind": k, "side": sd, "name": name, **stat(listed[(listed["kind"] == k) & (listed["side"] == sd)]),
-                         **(tl_split(listed[listed["kind"] == k]) if k in ("tlrc", "cip") and "q_ok" in listed else {})}
+                         **(tl_split(listed[(listed["kind"] == k) & (listed["side"] == sd)]) if k in ("tlrc", "cip", "tlb") and "q_ok" in listed else {})}
                         for (k, sd), name in pa.NAMES.items() if ((listed["kind"] == k) & (listed["side"] == sd)).any()],
                by_side=[{"side": sd, **stat(listed[listed["side"] == sd])} for sd in ("long", "short") if (listed["side"] == sd).any()],
                by_year=[{"year": int(y), **stat(g)} for y, g in listed.groupby(listed["date"].dt.year)])
@@ -137,7 +134,7 @@ def history(ev: pd.DataFrame, fo: set[str] | None = None, sectors: dict[str, str
                "reward_pct": round(float(sg * (r.target / r.entry - 1) * 100), 2), "out": r.t_out, "exit_date": day(r.t_exit_date), "exit": round(float(r.t_exit), 2),
                "R": round(float(r.t_R), 2), "bars": int(r.t_bars), "vol": None if np.isnan(r.vol) else round(float(r.vol), 2), "with_market": bool(r.mkt50 == 1),
                "reason": r.why, "geo": r.geo, "cf": bool(getattr(r, "cf", False)), "tl_gap": None if getattr(r, "tl_gap", None) is None or pd.isna(r.tl_gap) else float(r.tl_gap)}
-        if r.kind in ("tlrc", "cip"):                                # the quality tag (and, for the trendline setup, the alternative trailing exit beside the target result)
+        if r.kind in ("tlrc", "cip", "tlb"):                         # the quality tag (and, for the trendline setup, the alternative trailing exit beside the target result)
             row["quality"] = bool(getattr(r, "q_ok", False))
             if r.kind == "tlrc" and isinstance(getattr(r, "x_out", None), str):
                 row.update(R_trail=round(float(r.x_R), 2), out_trail=r.x_out, bars_trail=int(r.x_bars), exit_trail=round(float(r.x_exit), 2), exit_date_trail=day(r.x_exit_date))
@@ -204,6 +201,7 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
     summary = _model_summary(listed, model, v, calibration)
     record = {(r["kind"], r["side"]): {"n": r["n"], "hit": r["hit"], "win": r["win"], "avg_r": r["avg_r"]} for r in summary.get("by_kind", [])}     # each type's own past result
     cip_rec = next((r for r in summary.get("by_kind", []) if r["kind"] == "cip"), None)                               # CIP: a record for the setups in a healthy market and one for the rest
+    tlb_rec = {r["side"]: r for r in summary.get("by_kind", []) if r["kind"] == "tlb"}                                   # the trendline breakout: a record per side, split by the quality tag
     tl_rec = next((r for r in summary.get("by_kind", []) if r["kind"] == "tlrc"), None)                               # the trendline setup: a record for the quality ones and one for the rest, each with its trailing exit
     breadth_now = float(ctx["breadth"].iloc[-1]) if "breadth" in ctx and len(ctx["breadth"]) else float("nan")
     rows, candles = [], {}
@@ -225,7 +223,7 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
                 if (sg * (worst[t["i"] + 1:] - t["stop"]) <= 0).any() or (sg * (best[t["i"] + 1:] - t["target"]) >= 0).any():
                     continue
             risk = sg * (last - t["stop"])
-            if not risk > 0 or not (p.min_risk_pct <= risk / last * 100 <= (p.cip_max_risk if t["kind"] == "cip" else p.tl_max_risk if t["kind"] == "tlrc" else p.max_risk_pct)) or sg * (t["target"] - last) <= 0:
+            if not risk > 0 or not (p.min_risk_pct <= risk / last * 100 <= pa.max_risk(t["kind"], p)) or sg * (t["target"] - last) <= 0:
                 continue
             found.append({**t, "status": "triggered", "age": age, "entry": last, "risk_pct": risk / last * 100, "reward_pct": sg * (t["target"] / last - 1) * 100,
                           "rr": sg * (t["target"] - last) / risk, "trigger_date": dates[t["i"]].strftime("%Y-%m-%d")})
@@ -254,6 +252,12 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
                     rec, rec_trail = {k: grp[k] for k in ("n", "hit", "win", "avg_r")}, grp["trail"]
                 elif tl_rec:
                     rec_trail = tl_rec.get("trail")
+            if t["kind"] == "tlb":
+                ok = bool(t["side"] == "long" and breadth_now == breadth_now and breadth_now >= p.tlb_q_breadth)
+                quality = {"ok": ok, "breadth": ok}
+                grp = (tlb_rec.get(t["side"]) or {}).get("quality", {}).get("pass" if ok else "rest")
+                if grp and grp["n"]:
+                    rec = {k: grp[k] for k in ("n", "hit", "win", "avg_r")}
             if t["kind"] == "cip":
                 quality = {"ok": bool(breadth_now == breadth_now and breadth_now >= p.cip_q_breadth), "breadth": bool(breadth_now == breadth_now and breadth_now >= p.cip_q_breadth)}
                 grp = (cip_rec or {}).get("quality", {}).get("pass" if quality["ok"] else "rest")
@@ -279,6 +283,6 @@ def build(frames: dict[str, pd.DataFrame], fo: set[str] | None = None, sectors: 
     rows.sort(key=lambda r: (-r["rr"], r["risk_pct"], r["symbol"]))
     now = now or datetime.now()
     payload = {"asof": asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(timespec="seconds"), "universe": len(frames), "fo_count": sum(1 for s in frames if s in fo),
-               "min_rr": p.min_rr, "market_up": bool(ctx["mkt50"].iloc[-1]), "model": summary, "tl_quality": {"risk": p.tl_q_risk, "atr": p.tl_q_atr, "breadth": p.tl_q_breadth, "trail": p.tl_trail}, "cip_quality": {"breadth": p.cip_q_breadth, "stop_atr": p.cip_stop_atr},
+               "min_rr": p.min_rr, "market_up": bool(ctx["mkt50"].iloc[-1]), "model": summary, "tl_quality": {"risk": p.tl_q_risk, "atr": p.tl_q_atr, "breadth": p.tl_q_breadth, "trail": p.tl_trail}, "cip_quality": {"breadth": p.cip_q_breadth, "stop_atr": p.cip_stop_atr}, "tlb_quality": {"breadth": p.tlb_q_breadth, "stop_atr": p.tlb_stop_atr, "rr": p.tlb_rr, "min_vol": p.tlb_min_vol},
                "context": {"macro": list(macro_factors.values()), "sectors": flows, "calendar": bool(calendar_ok)}, "setups": rows}
     return payload, {"asof": payload["asof"], "stocks": candles}

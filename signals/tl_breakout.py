@@ -67,6 +67,50 @@ def falling_line(h: np.ndarray, c: np.ndarray, t: int, lookback: int = 160, tol:
     return ln
 
 
+def channel_line(h: np.ndarray, l: np.ndarray, c: np.ndarray, t: int, lookback: int = 160, tol: float = 0.012, min_touch: int = 3, min_span: int = 25, poke: float = 0.010,
+                 min_gap: int = 5, rail_touch: int = 2, min_width: float = 0.03) -> dict | None:
+    """A rising or flat CHANNEL as of session t (candles up to t only), for a breakout through its upper rail: an upper line through at least `min_touch` swing highs (the
+    same rules as `falling_line`: above every high since its start, no close well over it) that does not fall, and a parallel LOWER rail through at least `rail_touch` swing
+    lows with no low under it by more than `poke`, the channel at least `min_width` (share of the upper rail) wide at t. Falling lines need no lower rail (see `falling_line`).
+    {a, b, slope, touches, span, channel: True, rail: {y0 (the lower rail's value at session a), touches}} or None. The line with the most touches (both rails) wins."""
+    lo = max(K, t - lookback)
+    if t - lo < 30:
+        return None
+    piv = swing_highs(h, lo, t - K)
+    lows = [i for i in range(lo, t - K + 1) if i >= K and l[i] < l[i - K:i].min() and l[i] <= l[i + 1:i + K + 1].min()]
+    xs = np.arange(t + 1)
+    best = None
+    for a in [q for q in piv if q <= t - min_span]:
+        for b in [q for q in piv if q >= a + min_gap]:
+            slope = (h[b] - h[a]) / (b - a)
+            if slope < 0:
+                continue
+            line = h[a] + slope * (xs[a:t + 1] - a)
+            if (h[a:t] > line[:-1] * (1 + poke)).any() or (c[a:t] > line[:-1] * 1.012).any():
+                continue
+            touches = [a]
+            for q in piv:
+                at_q = h[a] + slope * (q - a)
+                if q > a and abs(h[q] - at_q) <= tol * at_q and q - touches[-1] >= 3:
+                    touches.append(q)
+            if len(touches) < min_touch:
+                continue
+            y0 = float((l[a:t] - slope * (xs[a:t] - a)).min())                      # the lower rail: parallel, resting on the lowest low
+            rail = y0 + slope * (xs[a:t + 1] - a)
+            if (rail[-1] <= 0) or (line[-1] - rail[-1]) / line[-1] < min_width:
+                continue
+            rt = []
+            for q in lows:
+                if q >= a and abs(l[q] - (y0 + slope * (q - a))) <= tol * (y0 + slope * (q - a)) and (not rt or q - rt[-1] >= 3):
+                    rt.append(q)
+            if len(rt) < rail_touch:
+                continue
+            key = (len(touches) + len(rt), t - a)
+            if best is None or key > best[0]:
+                best = (key, {"a": a, "b": b, "slope": float(slope), "touches": touches, "span": t - a, "channel": True, "rail": {"y0": y0, "touches": rt}})
+    return None if best is None else best[1]
+
+
 def _red_path(o, h, l, c, t, at, p, n) -> dict | None:
     """The first red candle / doji within `wait` sessions after the breakout (its low no more than 3% under the line), and what became of it:
     triggered (a close above its high within `trigger_days` sessions, its low not broken first), armed (still waiting) or dead (None)."""
@@ -107,33 +151,49 @@ def _halt_path(o, h, l, c, t, at, p, n) -> dict | None:
     return None
 
 
+def breakouts(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, v: np.ndarray, p, first: int = 210, min_vol: float | None = None, channel: bool = False) -> list[dict]:
+    """Every breakout of a falling trendline (long side; run it on inverted prices for the short side): a GREEN candle that closes above the line (the session before closed on or
+    under it, within 0.3%) and above the highest close of the last 5 sessions, on at least `min_vol` (default `p.tl_min_vol`) times its 20-day average volume, the line having
+    `p.tl_touches`+ touches (see `falling_line`); with `channel` a rising or flat channel's upper rail counts too (see `channel_line`). Each: t (the breakout session), line {a, slope, touches, span}, vol. At least `p.tl_spacing` sessions between two breakouts."""
+    n = len(c)
+    need = p.tl_min_vol if min_vol is None else min_vol
+    if n < first + 20:
+        return []
+    v20 = pd.Series(v).rolling(20).mean().shift(1).to_numpy()
+    out, last_t = [], -10 ** 9
+    for t in range(first, n - 1):
+        if t - last_t < p.tl_spacing or not (c[t] > o[t] and c[t] > c[t - 5:t].max()):
+            continue
+        vol = v[t] / v20[t] if v20[t] and not np.isnan(v20[t]) else np.nan
+        if need and not vol >= need:
+            continue                                                # the breakout candle's volume is too thin
+        ln = falling_line(h, c, t, p.tl_lookback, p.tl_tol, p.tl_touches, p.tl_min_span, p.tl_poke, p.tl_anchor_frac, min_fall=p.tl_min_fall)
+        if ln is None and channel:
+            ln = channel_line(h, l, c, t, p.tl_lookback, p.tl_tol, p.tl_touches, p.tl_min_span, p.tl_poke)
+        if ln is None:
+            continue
+        a, slope = ln["a"], ln["slope"]
+        if not (c[t] > h[a] + slope * (t - a) and c[t - 1] <= (h[a] + slope * (t - 1 - a)) * 1.003):
+            continue
+        last_t = t
+        out.append({"t": t, "line": ln, "vol": float(vol)})
+    return out
+
+
 def scan(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, v: np.ndarray, p, first: int = 210) -> tuple[list[dict], list[dict]]:
     """(triggered setups, armed setups). Each: t (breakout session), kind ("red" candle or "range" halt), start / end (the halt's first and last candle), hi / lo (its high and low),
     n (candles), i (the trigger session, None while armed), line {a, slope, touches, span}, vol. When both a red candle and a range qualify for one breakout the earlier trigger wins
     (the red candle on a tie)."""
     n = len(c)
-    if n < first + 20:
-        return [], []
-    v20 = pd.Series(v).rolling(20).mean().shift(1).to_numpy()
-    out, armed, last_t = [], [], -10 ** 9
-    for t in range(first, n - 1):
-        if t - last_t < p.tl_spacing or not (c[t] > o[t] and c[t] > c[t - 5:t].max()):
-            continue
-        vol = v[t] / v20[t] if v20[t] and not np.isnan(v20[t]) else np.nan
-        if p.tl_min_vol and not vol >= p.tl_min_vol:
-            continue                                                # the breakout candle's volume is too thin
-        ln = falling_line(h, c, t, p.tl_lookback, p.tl_tol, p.tl_touches, p.tl_min_span, p.tl_poke, p.tl_anchor_frac, min_fall=p.tl_min_fall)
-        if ln is None:
-            continue
+    out, armed = [], []
+    for bo in breakouts(o, h, l, c, v, p, first):
+        t, ln = bo["t"], bo["line"]
         a, slope = ln["a"], ln["slope"]
         at = lambda k: h[a] + slope * (k - a)                       # noqa: E731
-        if not (c[t] > at(t) and c[t - 1] <= at(t - 1) * 1.003):
-            continue
-        last_t = t
         found = [x for x in (_red_path(o, h, l, c, t, at, p, n), _halt_path(o, h, l, c, t, at, p, n) if p.tl_halt else None) if x is not None]
         done = [x for x in found if x["i"] is not None]
         if done:
-            out.append({"t": t, "line": ln, "vol": float(vol), **min(done, key=lambda x: (x["i"], x["kind"] != "red"))})
+            out.append({"t": t, "line": ln, "vol": bo["vol"], **min(done, key=lambda x: (x["i"], x["kind"] != "red"))})
         elif found:
-            armed.append({"t": t, "line": ln, "vol": float(vol), **min(found, key=lambda x: x["kind"] != "red")})
+            armed.append({"t": t, "line": ln, "vol": bo["vol"], **min(found, key=lambda x: x["kind"] != "red")})
     return out, armed

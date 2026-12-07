@@ -85,7 +85,7 @@ def test_a_breakout_that_closes_back_under_the_zone_fails():
 
 def test_the_kind_is_registered_in_the_scan_the_model_and_the_page():
     assert "cip" in pa.KINDS and pa.KIND_NAMES["cip"] == "CIP - change in polarity"
-    assert 'value="cip"' in HTML and '"tlrc", "cip"]' in HTML and 's.kind === "cip"' in HTML
+    assert 'value="cip"' in HTML and '"tlrc", "cip", "tlb"]' in HTML and 's.kind === "cip"' in HTML
     import pandas as pd
     o, h, l, c = _build(pad=470)
     n = len(c)
@@ -104,5 +104,5 @@ def test_a_wide_stop_up_to_the_cip_limit_is_allowed_and_the_tag_is_breadth():
     assert P.cip_max_risk == 20.0 and P.max_risk_pct == 12.0 and P.cip_q_breadth == 0.70 and P.cip_stop_atr == 1.0
     root = Path(__file__).resolve().parent.parent / "signals"
     assert 'extra = {"q_ok": bool(b == b and b >= p.cip_q_breadth)}' in (root / "price_action_model.py").read_text()
-    assert '"cip_quality"' in (root / "price_action_board.py").read_text() and 'r.kind in ("tlrc", "cip")' in (root / "price_action_board.py").read_text()
+    assert '"cip_quality"' in (root / "price_action_board.py").read_text() and 'r.kind in ("tlrc", "cip", "tlb")' in (root / "price_action_board.py").read_text()
     assert "qualTitle(s.kind)" in HTML and "Quality tag (trendline, CIP)" in HTML

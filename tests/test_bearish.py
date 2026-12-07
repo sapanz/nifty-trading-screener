@@ -36,7 +36,7 @@ def test_every_bearish_trigger_is_a_valid_short_and_has_a_name():
         df = _daily(seed)
         trig, pend = pa.scan_stock(df)
         for t in trig + pend:
-            if t["side"] != "short" or t["kind"] == "retest":
+            if t["side"] != "short":
                 continue
             seen.add(t["kind"])
             ref = t.get("entry", df["close"].iloc[t["i"]])

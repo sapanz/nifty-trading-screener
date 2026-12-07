@@ -214,7 +214,7 @@ def test_one_trigger_per_kind_inside_the_cooldown():
     for seed in range(6):
         last = {}
         for t in pa.scan_stock(_daily(seed))[0]:
-            key = (t["kind"], t["side"], t["geo"].get("source") if t["kind"] == "retest" else None)        # a break-and-retest is cooled down per source (base / zone / trendline)
+            key = (t["kind"], t["side"])
             assert t["i"] - last.get(key, -10 ** 9) >= P.cooldown_days
             last[key] = t["i"]
 

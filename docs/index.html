@@ -401,7 +401,7 @@
     <div class="controls">
       <label><input type="checkbox" id="paFo"> F&amp;O stocks only</label>
       <label><input type="checkbox" id="paGroup"> One row per stock</label>
-      <label>Setup <select id="paKind" aria-label="Kind of setup"><option value="all">All</option><option value="zone">Weekly support / resistance zone</option><option value="range">Weekly range breakout</option><option value="triangle">Triangle breakout</option><option value="cup">Cup and handle</option><option value="multiyear">Multi-year breakout</option><option value="mretest">Multi-year high retest</option><option value="tlrc">Trendline breakout + pause</option><option value="cip">CIP - change in polarity</option><option value="retest">Break and retest (range / zone / trendline)</option><option value="double">W / M pattern (double bottom / top)</option><option value="hs">Head and shoulders (and inverse)</option><option value="triple">Triple bottom / top</option><option value="flag">Bull / bear flag</option><option value="trendline">Trendline breakdown (short)</option></select></label>
+      <label>Setup <select id="paKind" aria-label="Kind of setup"><option value="all">All</option><option value="zone">Weekly support / resistance zone</option><option value="range">Weekly range breakout</option><option value="triangle">Triangle breakout</option><option value="cup">Cup and handle</option><option value="multiyear">Multi-year breakout</option><option value="mretest">Multi-year high retest</option><option value="tlrc">Trendline breakout + pause</option><option value="tlb">Trendline breakout (both ways)</option><option value="cip">CIP - change in polarity</option><option value="double">W / M pattern (double bottom / top)</option><option value="hs">Head and shoulders (and inverse)</option><option value="triple">Triple bottom / top</option><option value="flag">Bull / bear flag</option><option value="trendline">Trendline breakdown (short)</option></select></label>
       <details id="paFavBox"><summary id="paFavSum">&#9733; Favorites</summary><div id="paFavList" class="favList"></div></details>
       <label title="List only the setup types you starred"><input type="checkbox" id="paFavOnly"> Favorites only</label>
       <label>Quality tag (trendline, CIP) <select id="paQual" aria-label="All trendline and CIP setups, or only the ones that pass the quality tag"><option value="all">All</option><option value="q">Quality only</option></select></label>
@@ -2415,7 +2415,7 @@
     var d = state.setups; if (!d) return [];
     var minRR = parseFloat(state.paMinRR), maxRisk = state.paMaxRisk === "any" ? Infinity : parseFloat(state.paMaxRisk), q = state.paQ.trim().toUpperCase();
     var rows = d.setups.filter(function (s) {
-      return PA_KINDS.indexOf(s.kind) >= 0 && (state.paSide === "all" || (s.side || "long") === state.paSide) && (!state.paCf || s.cf) && (!state.paFo || s.fo) && (state.paKind === "all" || s.kind === state.paKind) && (!state.paFavOnly || state.paFavs[s.kind]) && (state.paQual === "all" || (s.kind !== "tlrc" && s.kind !== "cip") || (s.quality && s.quality.ok)) && (state.paStatus === "all" || s.status === state.paStatus) && s.rr >= minRR && s.risk_pct <= maxRisk
+      return PA_KINDS.indexOf(s.kind) >= 0 && (state.paSide === "all" || (s.side || "long") === state.paSide) && (!state.paCf || s.cf) && (!state.paFo || s.fo) && (state.paKind === "all" || s.kind === state.paKind) && (!state.paFavOnly || state.paFavs[s.kind]) && (state.paQual === "all" || (s.kind !== "tlrc" && s.kind !== "cip" && s.kind !== "tlb") || (s.quality && s.quality.ok)) && (state.paStatus === "all" || s.status === state.paStatus) && s.rr >= minRR && s.risk_pct <= maxRisk
         && (!q || s.symbol.indexOf(q) >= 0);
     });
     var vv = function (s) { return s.vol === null || s.vol === undefined ? -1 : s.vol; };
@@ -2459,7 +2459,7 @@
 
   /* ---------- Price action backtest: every past setup that would have been listed, traded by the same rule (entry at the next open, the planned
      stop and target, a 60-session time exit, 0.10% costs), from setups_hist/<year>.json; each stock's candles load when a row is opened. ---------- */
-  var PA_KINDS = ["zone", "range", "triangle", "cup", "multiyear", "mretest", "retest", "flag", "trendline", "double", "hs", "triple", "tlrc", "cip"];          // the kinds that remain (the others were removed after the backtest; older published data may still carry them)
+  var PA_KINDS = ["zone", "range", "triangle", "cup", "multiyear", "mretest", "flag", "trendline", "double", "hs", "triple", "tlrc", "cip", "tlb"];          // the kinds that remain (the others were removed after the backtest; older published data may still carry them)
   var PA_OUT = { target: "Target hit", stop: "Stopped", time: "Time exit", open: "Still open", trend: "Closed below the weekly average" };
   function setPaView(v) { state.paView = v; save(); closeOi(); renderPaView(); if (v === "hist") loadHist(); else renderSetups(); }
   function renderPaView() {
@@ -2500,7 +2500,7 @@
       c.R = r.R_trail; c.out = r.out_trail; c.bars = r.bars_trail; c.exit = r.exit_trail; c.exit_date = r.exit_date_trail; c.exitMode = "trail"; return c;
     });
     rows = rows.filter(function (r) {
-      return PA_KINDS.indexOf(r.kind) >= 0 && (state.paSide === "all" || (r.side || "long") === state.paSide) && (!state.paCf || r.cf) && (!state.paFo || r.fo) && (state.paKind === "all" || r.kind === state.paKind) && (!state.paFavOnly || state.paFavs[r.kind]) && (state.paQual === "all" || (r.kind !== "tlrc" && r.kind !== "cip") || r.quality) && r.rr >= minRR && r.risk_pct <= maxRisk
+      return PA_KINDS.indexOf(r.kind) >= 0 && (state.paSide === "all" || (r.side || "long") === state.paSide) && (!state.paCf || r.cf) && (!state.paFo || r.fo) && (state.paKind === "all" || r.kind === state.paKind) && (!state.paFavOnly || state.paFavs[r.kind]) && (state.paQual === "all" || (r.kind !== "tlrc" && r.kind !== "cip" && r.kind !== "tlb") || r.quality) && r.rr >= minRR && r.risk_pct <= maxRisk
         && (!q || r.symbol.indexOf(q) >= 0) && (res === "all" || (res === "win" ? r.out !== "open" && r.R > 0 : res === "loss" ? r.out !== "open" && r.R <= 0 : r.out === res));
     });
     var key = { "new": function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }, old: function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; },
@@ -2654,11 +2654,12 @@
     if (s.above200 !== null) chip(s.above200 !== short ? "Stock trend with the trade" : "Stock trend against the trade", s.above200 !== short ? "for" : "against");
     if (s.mom !== null) chip("Momentum rank " + s.mom + " of 100", (short ? s.mom <= 30 : s.mom >= 70) ? "for" : (short ? s.mom >= 70 : s.mom <= 30) ? "against" : "");
     if (short) chip("Short: needs the futures contract");
-    if (s.record) chip((s.quality ? (s.quality.ok ? "Quality setups' record: " : s.kind === "cip" ? "Other CIP setups' record: " : "Other trendline setups' record: ") : "This type's record: ") + (s.record.avg_r > 0 ? "+" : "") + s.record.avg_r.toFixed(2) + "R a trade over " + s.record.n, s.record.avg_r > 0.02 ? "for" : s.record.avg_r < -0.02 ? "against" : "");
+    if (s.record) chip((s.quality ? (s.quality.ok ? "Quality setups' record: " : s.kind === "cip" ? "Other CIP setups' record: " : s.kind === "tlb" ? "Other trendline breakouts' record: " : "Other trendline setups' record: ") : "This type's record: ") + (s.record.avg_r > 0 ? "+" : "") + s.record.avg_r.toFixed(2) + "R a trade over " + s.record.n, s.record.avg_r > 0.02 ? "for" : s.record.avg_r < -0.02 ? "against" : "");
     if (s.quality) {
       var tq = (state.setups && state.setups.tl_quality) || { risk: 4, atr: 3, breadth: 0.5 }, bad = [];
-      var cq = (state.setups && state.setups.cip_quality) || { breadth: 0.7 };
-      if (s.kind === "cip") { if (!s.quality.breadth) bad.push("the market is not healthy enough (under " + Math.round(cq.breadth * 100) + "% of stocks above their short-term average)"); }
+      var cq = (state.setups && (s.kind === "tlb" ? state.setups.tlb_quality : state.setups.cip_quality)) || { breadth: 0.7 };
+      if (s.kind === "tlb" && short) { bad.push("the short side has no quality setups: it lost money in every market tested"); }
+      else if (s.kind === "cip" || s.kind === "tlb") { if (!s.quality.breadth) bad.push("the market is not healthy enough (under " + Math.round(cq.breadth * 100) + "% of stocks above their short-term average)"); }
       else { if (!s.quality.risk) bad.push("the stop is under " + tq.risk + "% away"); if (!s.quality.atr) bad.push("the stock moves less than " + tq.atr + "% a day"); if (!s.quality.breadth) bad.push("the market is weak (under " + Math.round(tq.breadth * 100) + "% of stocks above their short-term average)"); }
       var qm = state.setups && state.setups.model && (state.setups.model.by_kind || []).filter(function (k) { return k.kind === s.kind; })[0], qg = qm && qm.quality && qm.quality[s.quality.ok ? "pass" : "rest"], q24 = qg && qg.from2024;
       chip(s.quality.ok ? "Quality tag: passed" : "Quality tag: not passed - " + bad.join("; "), s.quality.ok ? "for" : "against");
@@ -2731,7 +2732,7 @@
     var start = Math.max(0, Math.min((g.from ? at(g.from) : n - minBars) - lead, n - minBars)), cs = all.slice(start), dd = ds.slice(start), m = cs.length;
     var PAD = hist ? 3 : Math.max(weekly ? 8 : 20, Math.round(m * 0.22)), N = m + PAD, W = 720, H = 390, L = 46, R = 122, T = 12, B = 24, pw = W - L - R, ph = H - T - B;
     var lo = Math.min(s.stop, s.target, g.base, g.level), hi = Math.max(s.stop, s.target, g.base, g.level);
-    if (s.kind === "retest" || s.kind === "mretest" || s.kind === "cip") { lo = Math.min(lo, g.floor, g.top, g.zone_lo || g.floor); hi = Math.max(hi, g.floor, g.top, g.zone_hi || g.top); }
+    if (s.kind === "mretest" || s.kind === "cip") { lo = Math.min(lo, g.floor, g.top, g.zone_lo || g.floor); hi = Math.max(hi, g.floor, g.top, g.zone_hi || g.top); }
     if (hist) { lo = Math.min(lo, hist.exit); hi = Math.max(hi, hist.exit); }
     cs.forEach(function (c) { lo = Math.min(lo, c[2]); hi = Math.max(hi, c[1]); });
     var pad = (hi - lo) * 0.05 || 1; lo -= pad; hi += pad;
@@ -2760,6 +2761,18 @@
       svg.appendChild(svgEl("line", { x1: x(xi(g.line[0])), y1: y(g.line[1]), x2: x(xi(g.line[2])), y2: y(g.line[3]), stroke: acc, "stroke-width": "1.8" }));
       (g.touches || []).forEach(function (q) { svg.appendChild(svgEl("circle", { cx: x(xi(q[0])), cy: y(q[1]), r: "3", fill: "var(--panel)", stroke: acc, "stroke-width": "2" })); });
       svg.appendChild(svgEl("text", { x: x(xi(g.line[0])) + 4, y: y(g.line[1]) + 14, style: "fill:" + acc + ";font-weight:600" }, "Rising trendline (" + (g.touches || []).length + " touches) - broken"));
+    } else if (s.kind === "tlb" && g.line) {                          // the line with 3+ touches (falling for a long, rising for a short) and the candle that broke it on volume
+      svg.appendChild(svgEl("line", { x1: x(xi(g.line[0])), y1: y(g.line[1]), x2: x(xi(g.line[2])), y2: y(g.line[3]), stroke: acc, "stroke-width": "1.8" }));
+      (g.touches || []).forEach(function (q) { svg.appendChild(svgEl("circle", { cx: x(xi(q[0])), cy: y(q[1]), r: "3", fill: "var(--panel)", stroke: acc, "stroke-width": "2" })); });
+      if (g.rail) {                                                  // the channel's other rail, parallel to the broken line
+        svg.appendChild(svgEl("line", { x1: x(xi(g.rail[0])), y1: y(g.rail[1]), x2: x(xi(g.rail[2])), y2: y(g.rail[3]), stroke: acc, "stroke-width": "1.4", "stroke-dasharray": "5 3" }));
+        (g.rail_touches || []).forEach(function (q) { svg.appendChild(svgEl("circle", { cx: x(xi(q[0])), cy: y(q[1]), r: "3", fill: "var(--panel)", stroke: acc, "stroke-width": "2" })); });
+      }
+      svg.appendChild(svgEl("text", { x: x(xi(g.line[0])) + 6, y: y(g.line[1]) + (s.side === "long" ? -7 : 14), style: "fill:" + acc + ";font-weight:600" }, (g.channel ? "Channel" : s.side === "long" ? "Falling trendline" : "Rising trendline") + " (" + (g.touches || []).length + " touches" + (g.channel ? ", " + (g.rail_touches || []).length + " on the other rail" : "") + ")"));
+      var bi = xi(g.break_date), bc = cs[bi];
+      if (bc) { var bcx = x(bi), bcy = s.side === "long" ? y(bc[2]) + 6 : y(bc[1]) - 6, bcol = s.side === "long" ? "var(--up)" : "var(--down)";
+        svg.appendChild(svgEl("polygon", { points: (s.side === "long" ? [bcx - 5, bcy + 7, bcx + 5, bcy + 7, bcx, bcy] : [bcx - 5, bcy - 7, bcx + 5, bcy - 7, bcx, bcy]).join(","), fill: bcol }));
+        svg.appendChild(svgEl("text", { x: Math.min(bcx, right - 70), y: s.side === "long" ? bcy + 20 : bcy - 10, "text-anchor": bcx > right - 90 ? "end" : "middle", style: "fill:" + bcol + ";font-weight:700;font-size:11px" }, "Volume " + (s.side === "long" ? "breakout" : "breakdown"))); }
     } else if (s.kind === "tlrc" && g.line) {                         // the falling resistance line through its swing highs, broken upward
       svg.appendChild(svgEl("line", { x1: x(xi(g.line[0])), y1: y(g.line[1]), x2: x(xi(g.line[2])), y2: y(g.line[3]), stroke: acc, "stroke-width": "1.8" }));
       (g.touches || []).forEach(function (q) { svg.appendChild(svgEl("circle", { cx: x(xi(q[0])), cy: y(q[1]), r: "3", fill: "var(--panel)", stroke: acc, "stroke-width": "2" })); });
@@ -2793,13 +2806,9 @@
       svg.appendChild(svgEl("line", { x1: x(i), x2: x(i), y1: y(c[1]), y2: y(c[2]), stroke: col }));
       svg.appendChild(svgEl("rect", { x: x(i) - cw / 2, y: y(Math.max(c[0], c[3])), width: Math.max(cw, 0.8), height: Math.max(Math.abs(y(c[0]) - y(c[3])), 1), fill: col }));
     });
-    if (s.kind === "retest" || s.kind === "mretest" || s.kind === "cip") {                // the structure (box, zone, trendline or the old multi-year high), the broken level, the break and the retest that holds (long) or fails (short)
+    if (s.kind === "mretest" || s.kind === "cip") {                // the structure (box, zone, trendline or the old multi-year high), the broken level, the break and the retest that holds (long) or fails (short)
       var rl = s.side === "long", src = g.source || "range", rcol = rl ? "var(--up)" : "var(--down)";
-      if (src === "trendline" && g.line) {
-        svg.appendChild(svgEl("line", { x1: x(xi(g.line[0])), y1: y(g.line[1]), x2: x(xi(g.line[2])), y2: y(g.line[3]), stroke: acc, "stroke-width": "1.8" }));
-        (g.touches || []).forEach(function (q) { svg.appendChild(svgEl("circle", { cx: x(xi(q[0])), cy: y(q[1]), r: "3", fill: "var(--panel)", stroke: acc, "stroke-width": "2" })); });
-        svg.appendChild(svgEl("text", { x: x(xi(g.line[0])) + 4, y: y(g.line[1]) + (rl ? -6 : 14), style: "fill:" + acc + ";font-weight:600" }, (rl ? "Falling" : "Rising") + " trendline (" + (g.touches || []).length + " touches)"));
-      } else {
+      {
         var bx0 = x(xi(g.from)) - pw / N * 0.5, bx1 = x(Math.min(m - 1, xi(g.retest_date) + 1)) + pw / N * 0.5, zlo = (src === "multiyear" || src === "cip") && g.zone_lo ? g.zone_lo : g.floor, zhi = (src === "multiyear" || src === "cip") && g.zone_hi ? g.zone_hi : g.top, bt = Math.min(y(zhi), y(zlo)), bh = Math.max(Math.abs(y(zlo) - y(zhi)), 2);
         svg.appendChild(svgEl("rect", { x: bx0, y: bt, width: Math.max(bx1 - bx0, 4), height: bh, fill: acc, "fill-opacity": "0.08", stroke: acc, "stroke-dasharray": "5 3" }));
         if (src === "cip") (g.touches || []).forEach(function (q) { svg.appendChild(svgEl("circle", { cx: x(xi(q[0])), cy: y(q[1]), r: "3", fill: "var(--panel)", stroke: acc, "stroke-width": "2" })); });
@@ -2839,8 +2848,8 @@
       }
     }
     var labels = [{ p: s.target, t: s.kind === "multiyear" && s.side !== "short" ? "Ref. move" : "Target", c: "var(--up)" }, { p: s.entry, t: "Entry", c: "var(--ink)" }, { p: s.stop, t: "Stop", c: "var(--down)" }];
-    if (Math.abs(g.level / s.entry - 1) > 0.004) labels.push({ p: g.level, t: s.kind === "retest" || s.kind === "mretest" || s.kind === "cip" ? (s.side === "long" ? "Retest high" : "Failure low") : s.kind === "zone" ? (s.side === "short" ? "Zone low" : "Zone top") : s.kind === "trendline" ? "Trendline" : s.kind === "tlrc" ? (g.halt === "range" ? "Range high" : "Red high") : g.pts && s.kind !== "multiyear" && s.kind !== "flag" ? "Neckline" : s.side === "short" ? "Breakdown" : "Breakout", c: acc });
-    if ((s.kind === "retest" || s.kind === "mretest" || s.kind === "cip") && Math.abs(g.floor / s.entry - 1) > 0.004) labels.push({ p: g.floor, t: g.source === "trendline" ? "Broken line" : g.source === "multiyear" ? "Old high" : g.source === "cip" ? "Old resistance" : s.side === "long" ? "Broken ceiling" : "Broken floor", c: s.side === "long" ? "var(--up)" : "var(--down)" });
+    if (Math.abs(g.level / s.entry - 1) > 0.004) labels.push({ p: g.level, t: s.kind === "mretest" || s.kind === "cip" ? (s.side === "long" ? "Retest high" : "Failure low") : s.kind === "zone" ? (s.side === "short" ? "Zone low" : "Zone top") : s.kind === "trendline" || s.kind === "tlb" ? "Trendline" : s.kind === "tlrc" ? (g.halt === "range" ? "Range high" : "Red high") : g.pts && s.kind !== "multiyear" && s.kind !== "flag" ? "Neckline" : s.side === "short" ? "Breakdown" : "Breakout", c: acc });
+    if ((s.kind === "mretest" || s.kind === "cip") && Math.abs(g.floor / s.entry - 1) > 0.004) labels.push({ p: g.floor, t: g.source === "trendline" ? "Broken line" : g.source === "multiyear" ? "Old high" : g.source === "cip" ? "Old resistance" : s.side === "long" ? "Broken ceiling" : "Broken floor", c: s.side === "long" ? "var(--up)" : "var(--down)" });
     if (hist) {                                                     // where the trade ended
       var ec = hist.R > 0 ? "var(--up)" : "var(--down)", ex = x(xi(hist.exit_date)), ey = y(hist.exit);
       svg.appendChild(svgEl("circle", { cx: ex, cy: ey, r: "5", fill: "var(--panel)", stroke: ec, "stroke-width": "2.5" }));

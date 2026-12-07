@@ -11,13 +11,14 @@ Fourteen kinds, all but the daily-structure ones (tlrc, cip) found on COMPLETED 
             volume, while the weekly 30 SMA is higher than 4 weeks earlier (8+ weeks, no volume check and no trend check until Nov 2026).
   triangle  falling (or flat) highs and rising lows that converge - symmetric / ascending; a daily close above the upper line.
   cup       cup and handle: two rims at a similar level around a rounded 12-45% dip, then a shallow handle; a daily close above the rim.
-  retest    SHORT, F&O only: a base (8-40 weeks, at most 30% wide, floor tested twice) breaks down, price comes back up to retest the broken floor from below, and a
-            candle with a long upper wick fails there; the short triggers on a daily close below that candle's low, the stop is its high.
   zone (short)  SHORT, F&O only: a weekly supply zone (resistance) - price rallied into it and a daily close comes back out below it; stop above the zone. Carries
             "cf": a daily falling-resistance trendline runs through the zone (+/- 1%), the Swing tab's confluence.
   flag (short)  SHORT, F&O only: bear flag - a fall of 20%+ in 8 weeks or fewer, then a 2-6 week bounce that keeps more than half of it; trigger = a daily close below the fall's low.
   tlrc      Trendline breakout + pause (long, the user's own rule - signals/tl_breakout.py): a stock breaks a falling daily trendline (3+ touches) on a green candle with high volume; a pause follows - a red candle or doji within 5 sessions, or a small range of 2-8 candles (no taller than 7%)
             right after it - that holds above the line; the trigger is a daily close above the pause's high, the stop just under its low, the target 3x the risk.
+  tlb       Trendline breakout, both ways (signals/tl_breakout.breakouts): a falling daily trendline - or a rising / flat CHANNEL's upper rail, with a parallel lower rail through 2+ swing lows - with 3+ touches broken by a green candle that closes above it on high volume (long), or a
+            rising line with 3+ touches broken by a red candle that closes under it on high volume (short, F&O only: the same code on inverted prices). No pause: the trigger is the
+            breakout candle's own close; the stop is `tlb_stop_atr` ATRs beyond its low (high), the target `tlb_rr` times the risk. Quality tag (long only) = market breadth of 70% or more.
   cip       CIP, change in polarity (long, signals/cip.py): a daily resistance zone faced at least twice (touched and turned back) is broken by a green candle; price runs 3%+ above it, comes
             back, and a green candle forms ON the old resistance (its low within 1.5% above the zone, it closes inside or above it); the trigger is a daily close above that candle's high, the stop 1 ATR under its low, the target 3x the risk;
             quality tag = market breadth of 70% or more (the share of stocks above their 50-session average).
@@ -50,13 +51,13 @@ from signals.trendlines import daily_params, find_break, swing_lows
 from signals.weekly_zone_backtest import Params as ZoneParams
 from signals.weekly_zone_backtest import find_zones, weekly_bars
 
-KINDS = ("zone", "range", "triangle", "cup", "multiyear", "retest", "flag", "trendline", "double", "hs", "triple", "mretest", "tlrc", "cip")
+KINDS = ("zone", "range", "triangle", "cup", "multiyear", "flag", "trendline", "double", "hs", "triple", "mretest", "tlrc", "cip", "tlb")
 NAMES = {("zone", "long"): "Weekly support zone", ("range", "long"): "Weekly range breakout", ("triangle", "long"): "Triangle breakout", ("cup", "long"): "Cup and handle",
-         ("multiyear", "long"): "Multi-year breakout", ("mretest", "long"): "Multi-year high retest", ("retest", "short"): "Breakdown retest (short)", ("retest", "long"): "Breakout retest",
+         ("multiyear", "long"): "Multi-year breakout", ("mretest", "long"): "Multi-year high retest",
          ("zone", "short"): "Weekly resistance zone (short)", ("flag", "short"): "Bear flag (short)", ("trendline", "short"): "Trendline breakdown (short)",
          ("flag", "long"): "Bull flag", ("double", "long"): "W pattern (double bottom)", ("double", "short"): "M pattern (double top)",
          ("hs", "long"): "Inverse head and shoulders", ("hs", "short"): "Head and shoulders", ("triple", "long"): "Triple bottom", ("triple", "short"): "Triple top",
-         ("tlrc", "long"): "Trendline breakout + pause", ("cip", "long"): "CIP - change in polarity"}
+         ("tlrc", "long"): "Trendline breakout + pause", ("cip", "long"): "CIP - change in polarity", ("tlb", "long"): "Trendline breakout", ("tlb", "short"): "Trendline breakout (short)"}
 KIND_NAMES = {k: next(n for (kk, _), n in NAMES.items() if kk == k) for k in KINDS}    # the name of each kind (its long side when it has one)
 
 
@@ -80,15 +81,7 @@ class Params:
     zone_impulse_atr: float = 2.0
     zone_expiry_weeks: int = 104
     near_pct: float = 3.0               # "pending": the close is within this % below the breakout level
-    floor_max_width: float = 0.30       # a base for the breakdown-retest short: at most this wide (highest high / lowest low - 1) ...
     floor_min_tests: int = 2            # ... with its floor tested at least this many times, spaced at least 2 weeks apart
-    retest_break_window: int = 40       # a range's breakdown must come within this many sessions of the range being seen
-    retest_window: int = 15             # the retest of the broken floor must come within this many sessions of the breakdown
-    retest_near_pct: float = 1.0        # ... the retest candle's high gets within this % of the floor
-    retest_fail_close_pct: float = 1.0  # ... the failure candle closes no higher than this % above the band's top
-    retest_reclaim_pct: float = 3.0     # ... and no close may get back above the band's top by more than this % (the breakdown has then failed)
-    retest_wick_frac: float = 0.5       # the failure candle's upper wick is at least this share of its range ...
-    retest_min_range_atr: float = 0.5   # ... and the candle is at least this many ATRs tall
     retest_trigger_days: int = 3        # the short triggers on a close below the failure candle's low within this many sessions
     mr_lookback: int = 1300             # the multi-year high of the retest setup: the highest high of the last 1300 sessions (about 5 years) ...
     mr_min_age: int = 250               # ... set at least this many sessions (a year) before the breakout
@@ -145,6 +138,12 @@ class Params:
     tl_q_risk: float = 0.0              # the quality tag is the market alone since Dec 2026 (the wide stop does what the old stop-size and ATR tests did): no minimum stop size ...
     tl_q_atr: float = 0.0               # ... no minimum daily range ...
     tl_q_breadth: float = 0.70          # ... and at least this share of the market-cap universe is above its own 50-session average (market breadth; it was 50% until Dec 2026)
+    tlb_channel: bool = True            # the plain trendline breakout also takes a rising or flat CHANNEL's upper rail (a parallel lower rail through 2+ swing lows), not only a falling line ...
+    tlb_min_vol: float = 1.5            # the plain trendline breakout (both sides): the breakout candle's volume as a multiple of its 20-day average, at least this ...
+    tlb_rr: float = 3.0                 # ... the target: this many times the risk ...
+    tlb_stop_atr: float = 1.0           # ... the stop sits this many ATRs (14-day) beyond the breakout candle's low (high for a short) ...
+    tlb_max_risk: float = 20.0          # ... up to this % of the entry ...
+    tlb_q_breadth: float = 0.70         # ... and its quality tag (long only) is the market alone: at least this share of the universe above its own 50-session average
     tl_trail: int = 20                  # the alternative exit: the stop moves up under the lowest low of the last 20 sessions (once 20 sessions have passed since the entry), no target ...
     tl_trail_hold: int = 60             # ... and the trade is closed after this many sessions
 
@@ -427,151 +426,9 @@ def patterns_at(wH: np.ndarray, wL: np.ndarray, wC: np.ndarray, w: int, p: Param
     return found
 
 
-def floor_at(H: np.ndarray, L: np.ndarray, C: np.ndarray, w: int, p: Params) -> dict | None:
-    """A base whose FLOOR is a candidate for a breakdown short, as of week w: the shortest stretch of 8-40 weeks, at most `floor_max_width` wide, whose
-    lowest low was tested at least `floor_min_tests` times (weekly lows within touch_tol of it, 2+ weeks apart), and whose last week still closed above the
-    floor and in the lower 60% of the box. Looser than `range_at` (no requirement on the top), because only the floor matters for the short."""
-    for n in range(p.range_min_weeks, min(p.range_max_weeks, w + 1) + 1):                 # the shortest base first: the most recent consolidation, not old lows
-        a = w - n + 1
-        h, l, c = H[a:w + 1], L[a:w + 1], C[a:w + 1]
-        floor, top = float(l.min()), float(h.max())
-        width = top / floor - 1
-        if not (p.range_min_width <= width <= p.floor_max_width) or c[-1] < floor or c[-1] > floor + 0.6 * (top - floor):
-            continue
-        tests = np.flatnonzero(l <= floor * (1 + p.touch_tol))
-        spaced = [tests[0]] if len(tests) else []
-        for t in tests[1:]:
-            if t - spaced[-1] >= 2:
-                spaced.append(t)
-        if len(spaced) < p.floor_min_tests:
-            continue
-        return {"floor": floor, "top": top, "band_top": float(l[tests].max()), "start": a, "end": w, "weeks": n}
-    return None
-
-
-# ---------------------------------------------------------------- breakdown, retest from below, failure (short)
-def _atr(h: np.ndarray, l: np.ndarray, c: np.ndarray, n: int = 14) -> np.ndarray:
-    prev = np.r_[c[0], c[:-1]]
-    tr = np.maximum(h - l, np.maximum(np.abs(h - prev), np.abs(l - prev)))
-    return pd.Series(tr).rolling(n).mean().to_numpy()
-
-
-def retest_search(d: dict, atr: np.ndarray, floor: float, band_top: float, s0: int, break_window: int, p: Params) -> tuple[str, dict] | None:
-    """After a floor band (`floor` = a range's lowest low or a support zone's low, `band_top` = the top of the band where price bounced) at session s0
-    onward: the first daily close below the floor is the breakdown; then, within `retest_window` sessions, a candle whose high gets back to the floor
-    (within retest_near_pct), that closes back under the band's top (within retest_fail_close_pct) and has a long upper wick
-    (>= retest_wick_frac of its range, close in its lower half) is the failure; the short triggers on a later close under that candle's low within
-    `retest_trigger_days` sessions without trading above its high. A close back above the band's top (by more than retest_reclaim_pct) ends the setup.
-    Returns ("trigger", info) / ("pending", info) (the failure candle is formed and the trigger is still possible on the latest bar) / None."""
-    o, h, l, c = d["o"], d["h"], d["l"], d["c"]
-    n = len(c)
-    b = None
-    for i in range(s0, min(n, s0 + break_window)):
-        if c[i] < floor:
-            b = i
-            break
-    if b is None:
-        return None
-    for j in range(b + 1, min(n, b + 1 + p.retest_window)):
-        if c[j] > band_top * (1 + p.retest_reclaim_pct / 100):
-            return None                                                          # price got back above the band: the breakdown failed
-        rng = h[j] - l[j]
-        a = atr[j]
-        if rng <= 0 or not a > 0:
-            continue
-        if (h[j] >= floor * (1 - p.retest_near_pct / 100) and c[j] <= band_top * (1 + p.retest_fail_close_pct / 100) and h[j] - max(o[j], c[j]) >= p.retest_wick_frac * rng
-                and c[j] - l[j] <= 0.5 * rng and rng >= p.retest_min_range_atr * a):
-            dead = False
-            for i in range(j + 1, min(n, j + 1 + p.retest_trigger_days)):
-                if h[i] > h[j]:
-                    dead = True                                                  # it traded above the failure candle's high: this candle is not the failure
-                    break
-                if c[i] < l[j]:
-                    return "trigger", {"i": i, "b": b, "j": j}
-            if not dead and j + p.retest_trigger_days >= n - 1:
-                return "pending", {"i": n - 1, "b": b, "j": j}
-        # not the failure (or it failed to trigger): keep looking within the retest window
-    return None
-
-
 def _inv_d(d: dict) -> dict:
     """The same candles on inverted prices (1 / price, high <-> low): a bullish structure there is its bearish twin, so each detector is written once."""
     return {"o": 1.0 / d["o"], "h": 1.0 / d["l"], "l": 1.0 / d["h"], "c": 1.0 / d["c"], "v": d["v"]}
-
-
-def retest_scan(d: dict, dates: pd.DatetimeIndex, wk_of: np.ndarray, wdates: pd.DatetimeIndex, wH: np.ndarray, wL: np.ndarray, wC: np.ndarray, p: Params,
-                side: str = "short", df: pd.DataFrame | None = None) -> tuple[list[dict], list[dict]]:
-    """Break and retest. SHORT: a structure that held price UP (a weekly base's floor, a weekly support zone, a rising trendline) is broken by a daily close,
-    price comes back to retest it from below and a candle with a long upper wick fails there. LONG is the mirror (a base's ceiling, a weekly resistance
-    zone or a falling trendline broken upward, a retest from above that holds with a long lower wick) - found by running the same code on inverted prices.
-    Returns (triggers, pending) with the raw pieces in REAL prices; scan_stock plans them."""
-    n = len(dates)
-    long = side == "long"
-    dd = _inv_d(d) if long else d
-    if long:
-        wH_, wL_, wC_ = 1.0 / wL, 1.0 / wH, 1.0 / wC
-    else:
-        wH_, wL_, wC_ = wH, wL, wC
-    real = (lambda v: 1.0 / v) if long else (lambda v: v)              # back to real prices
-    atr = _atr(dd["h"], dd["l"], dd["c"])
-    out, pend, seen = [], [], set()
-
-    def item(source, floor, top, band_top, start_d, end_d, res, **extra):
-        return {"source": source, "side": side, "floor": real(floor), "band_top": real(band_top), "top": real(top), "from_date": start_d, "to_date": end_d,
-                "i": res[1]["i"], "b": res[1]["b"], "j": res[1]["j"], "kind": res[0], **extra}
-
-    def add(res, it):
-        if res:
-            (out if res[0] == "trigger" else pend).append(it)
-
-    # --- source 1: a weekly base's floor (ceiling for the long side)
-    for w in range(40, len(wC)):
-        pat = floor_at(wH_, wL_, wC_, w, p)
-        if pat is None:
-            continue
-        floor, top, band_top = pat["floor"], pat["top"], pat["band_top"]
-        key = ("range", pat["start"], round(np.log(floor) / 0.01))
-        if key in seen:
-            continue
-        seen.add(key)
-        s0 = int(np.searchsorted(dates.values, wdates.values[w], side="right"))
-        res = retest_search(dd, atr, floor, band_top, s0, p.retest_break_window, p)
-        if res:
-            add(res, item("range", floor, top, band_top, wdates[pat["start"]], wdates[pat["end"]], res))
-    # --- source 2: a weekly zone that was defended, then closed through (a support zone for the short side, a resistance zone for the long side)
-    if df is not None:
-        zp = ZoneParams(side="short" if long else "long", impulse_atr=p.zone_impulse_atr, expiry_weeks=p.zone_expiry_weeks)
-        for z in find_zones(df.set_axis(dates), zp):
-            lo_r, hi_r = z["lo"], z["hi"]
-            floor, band_top = (1.0 / hi_r, 1.0 / lo_r) if long else (lo_r, hi_r)       # in the working (possibly inverted) prices: the zone's floor and its upper edge
-            start = int(dates.searchsorted(z["known"], side="right"))
-            end = min(n, int(dates.searchsorted(z["known"] + pd.Timedelta(weeks=p.zone_expiry_weeks), side="right")))
-            above = np.flatnonzero(dd["c"][start:end] > band_top)
-            if not len(above):
-                continue
-            s0 = start + int(above[0])                                                 # price has been above the zone: now watch for the close through its floor
-            res = retest_search(dd, atr, floor, band_top, s0, end - s0, p)
-            if res:
-                add(res, item("zone", floor, band_top, band_top, z["formed"], dates[min(res[1]["j"], n - 1)], res))
-    # --- source 3: a trendline (a rising support line broken down; a falling resistance line broken up) and the retest of the line
-    if df is not None:
-        tp = daily_params()
-        pivots = swing_lows(dd["l"], tp.swing_bars)
-        last_tl = -10 ** 9
-        for t in range(260, n):
-            if t - last_tl < p.cooldown_days:
-                continue
-            br = find_break(dd["o"], dd["h"], dd["l"], dd["c"], t, pivots, tp)
-            if br is None:
-                continue
-            last_tl = t
-            floor = br.line_at_break
-            res = retest_search(dd, atr, floor, floor * 1.005, t, 2, p)
-            if res:
-                a = br.anchor_idx
-                add(res, item("trendline", floor, floor * (1 + br.rise_pct / 100), floor * 1.005, dates[a], dates[t], res,
-                              line=(dates[a], real(float(dd["l"][a])), dates[t], real(floor)), touches=[(dates[j], real(float(dd["l"][j]))) for j in br.touch_idxs]))
-    return out, pend
 
 
 def mretest_scan(d: dict, p: Params) -> tuple[list[dict], list[dict]]:
@@ -640,38 +497,6 @@ def mretest_geo(t: dict, d: dict, dates: pd.DatetimeIndex, p: Params) -> dict:
             "retest_date": dates[j].strftime("%Y-%m-%d"), "source": "multiyear"}
 
 
-SOURCE_TEXT =  {"range": "base", "zone": "weekly zone", "trendline": "trendline"}
-
-
-def retest_why(t: dict, d: dict, dates: pd.DatetimeIndex) -> str:
-    h, l, c, o = d["h"], d["l"], d["c"], d["o"]
-    j, long = t["j"], t["side"] == "long"
-    rng = h[j] - l[j]
-    src = SOURCE_TEXT[t["source"]]
-    lo, hi = sorted((t["floor"], t["top"]))
-    if long:
-        wick = (min(o[j], c[j]) - l[j]) / rng * 100
-        what = {"range": f"base {lo:,.1f}-{hi:,.1f}", "zone": f"weekly resistance zone {lo:,.1f}-{hi:,.1f}", "trendline": f"falling trendline (now {t['floor']:,.1f})"}[t["source"]]
-        return (f"{what} broke out on {dates[t['b']].strftime('%d %b')}; price came back to {l[j]:,.1f} on {dates[j].strftime('%d %b')} - the old {src} as support - and held there "
-                f"(lower wick {wick:.0f}% of the candle, close {c[j]:,.1f}); buy above its high {h[j]:,.1f}, stop at its low {l[j]:,.1f}")
-    wick = (h[j] - max(o[j], c[j])) / rng * 100
-    what = {"range": f"base {lo:,.1f}-{hi:,.1f}", "zone": f"weekly support zone {lo:,.1f}-{hi:,.1f}", "trendline": f"rising trendline (now {t['floor']:,.1f})"}[t["source"]]
-    return (f"{what} broke down on {dates[t['b']].strftime('%d %b')}; price came back to {h[j]:,.1f} on {dates[j].strftime('%d %b')} - the old {src} as resistance - and failed there "
-            f"(upper wick {wick:.0f}% of the candle, close {c[j]:,.1f}); short below its low {l[j]:,.1f}, stop at its high {h[j]:,.1f}")
-
-
-def retest_geo(t: dict, d: dict, dates: pd.DatetimeIndex) -> dict:
-    j, long = t["j"], t["side"] == "long"
-    g = {"from": t["from_date"].strftime("%Y-%m-%d"), "to": t["to_date"].strftime("%Y-%m-%d"), "level": round(float(d["h"][j] if long else d["l"][j]), 2),
-         "base": round(float(d["l"][j] if long else d["h"][j]), 2), "floor": round(float(t["floor"]), 2), "band_top": round(float(t["band_top"]), 2), "top": round(float(t["top"]), 2),
-         "break_date": dates[t["b"]].strftime("%Y-%m-%d"), "retest_date": dates[j].strftime("%Y-%m-%d"), "source": t["source"]}
-    if t.get("line"):
-        x0, y0, x1, y1 = t["line"]
-        g["line"] = [x0.strftime("%Y-%m-%d"), round(float(y0), 2), x1.strftime("%Y-%m-%d"), round(float(y1), 2)]
-        g["touches"] = [[x.strftime("%Y-%m-%d"), round(float(y), 2)] for x, y in t["touches"]]
-    return g
-
-
 # ---------------------------------------------------------------- resistance and the plan
 def next_resistance(wH: np.ndarray, w: int, above: float, p: Params) -> float | None:
     """The lowest weekly resistance above `above`, known at week w: confirmed swing highs of the last res_lookback_weeks and the last few weeks' high."""
@@ -723,8 +548,19 @@ def tl_quality(risk_pct: float, atr_pct: float, breadth: float, p: Params = Para
     return {**parts, "ok": all(parts.values())}
 
 
-def plan_multiple(ref: float, stop: float, rr: float, p: Params) -> dict | None:
-    """Stop / target for an entry at `ref` when the target is a fixed multiple of the risk (the user's own trendline setup). None when the risk is outside the limits."""
+def max_risk(kind: str, p: Params) -> float:
+    """The widest stop (% of the entry) a kind of setup may have: the ATR-stop kinds have their own limit."""
+    return {"cip": p.cip_max_risk, "tlrc": p.tl_max_risk, "tlb": p.tlb_max_risk}.get(kind, p.max_risk_pct)
+
+
+def plan_multiple(ref: float, stop: float, rr: float, p: Params, side: str = "long") -> dict | None:
+    """Stop / target for an entry at `ref` when the target is a fixed multiple of the risk (the user's own trendline setup, CIP, the trendline breakout). None when the risk is outside the
+    limits. A short is the mirror (stop above, target below)."""
+    if side == "short":
+        risk = stop - ref
+        if not risk > 0 or not (p.min_risk_pct <= risk / ref * 100 <= p.max_risk_pct) or not ref - rr * risk > 0:
+            return None
+        return {"stop": float(stop), "target": float(ref - rr * risk), "target_kind": "multiple", "risk_pct": risk / ref * 100, "reward_pct": rr * risk / ref * 100, "rr": float(rr)}
     risk = ref - stop
     if not risk > 0 or not (p.min_risk_pct <= risk / ref * 100 <= p.max_risk_pct):
         return None
@@ -741,18 +577,6 @@ def _features(d: dict, i: int) -> dict:
     atr_pct = float(tr.mean() / c[i] * 100) if tr is not None else np.nan
     return {"atr_pct": atr_pct, "vol": float(vol), "above200": float(c[i] > sma200) if not np.isnan(sma200) else np.nan, "off_high": float(c[i] / hi252 - 1), "off_low": float(c[i] / lo252 - 1),
             "r60": float(c[i] / c[i - 60] - 1) if i >= 60 else np.nan, "day_move": float(c[i] / c[i - 1] - 1) if i else np.nan}
-
-
-def one_per_retest(items: list[dict]) -> list[dict]:
-    """The same retest candle of the same stock was found once per overlapping weekly base (the boxes differ a little, the candle, entry and stop do not): keep one row per
-    (kind, side, source, retest candle) - the best reward:risk, the first found on a tie."""
-    best: dict = {}
-    for it in items:
-        g = it["geo"]
-        key = (it["kind"], it["side"], g.get("source"), g.get("retest_date"))
-        if key not in best or it["rr"] > best[key]["rr"]:
-            best[key] = it
-    return list(best.values())
 
 
 def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list[dict]]:
@@ -960,36 +784,6 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         triggers.append({"kind": "trendline", "side": "short", "i": i, "w": w, "level": br.line_at_break, **pl, "geo": geo, "f": _features(d, i),
                          "reason": (f"rising trendline through {br.touches} swing lows over {br.width_bars} sessions (up {br.rise_pct:.0f}%), broken by a red daily close "
                                     f"{d['c'][i]:,.1f} that is {br.break_depth_pct:.1f}% under the line ({br.line_at_break:,.1f})")})
-    # --- break and retest, both ways: a structure (a base, a weekly zone, a trendline) is broken, price comes back to retest it and the rejection candle shows it holding as the
-    # --- other side's wall; the trigger is a close beyond that candle (below its low for a short, above its high for a long), the stop the candle's other end
-    for side in ("short", "long"):
-        long = side == "long"
-        rt, rp = retest_scan(d, dates, wk_of, wdates, wH, wL, wC, p, side, df)
-        last_rt: dict = {}
-        for t in sorted(rt, key=lambda x: x["i"]):
-            i, j = t["i"], t["j"]
-            if i < 260 or i - last_rt.get(t["source"], -10 ** 9) < p.cooldown_days or int(wk_of[i]) < 40:
-                continue
-            w = int(wk_of[i])
-            stop = d["l"][j] * (1 - buf) if long else d["h"][j] * (1 + buf)
-            pl = plan(d["c"][i], stop, wH, w, abs(t["top"] - t["floor"]), t["floor"], p, side, wL)
-            last_rt[t["source"]] = i
-            if pl is not None:
-                triggers.append({"kind": "retest", "side": side, "i": i, "w": w, "level": float(d["h"][j] if long else d["l"][j]), **pl, "geo": retest_geo(t, d, dates), "f": _features(d, i),
-                                 "reason": retest_why(t, d, dates) + f"; daily close {d['c'][i]:,.1f} {'above' if long else 'below'} it"})
-        waiting: list[dict] = []
-        for t in rp:
-            j = t["j"]
-            w = int(wk_of[n - 1])
-            if w < 40 or n - 1 < 260:
-                continue
-            entry = d["h"][j] * (1 + buf) if long else d["l"][j] * (1 - buf)
-            stop = d["l"][j] * (1 - buf) if long else d["h"][j] * (1 + buf)
-            pl = plan(entry, stop, wH, w, abs(t["top"] - t["floor"]), t["floor"], p, side, wL)
-            if pl is not None:
-                waiting.append({"kind": "retest", "side": side, "i": n - 1, "w": w, "level": float(d["h"][j] if long else d["l"][j]), "entry": entry, **pl, "geo": retest_geo(t, d, dates), "f": _features(d, n - 1),
-                                "reason": retest_why(t, d, dates) + f"; waiting for a daily close {'above' if long else 'below'} {d['h'][j] if long else d['l'][j]:,.1f}"})
-        pending.extend(one_per_retest(waiting))
     # --- the user's trendline breakout + pause (long): a falling line broken on volume, a red candle / doji or a small range holds above it, a daily close above the pause's high triggers
     tl_hit, tl_wait = tl_breakout.scan(d["o"], d["h"], d["l"], d["c"], d["v"], p)
     day = lambda x: dates[x].strftime("%Y-%m-%d")                               # noqa: E731
@@ -1030,6 +824,40 @@ def scan_stock(df: pd.DataFrame, p: Params = Params()) -> tuple[list[dict], list
         geo, why = tl_item(s, n - 1)
         pending.append({"kind": "tlrc", "side": "long", "i": n - 1, "w": w_now, "level": s["hi"], "entry": entry, **pl, "geo": geo, "f": {**_features(d, n - 1), "vol": float(s["vol"])},
                         "reason": why + f"; waiting for a daily close above {s['hi']:,.1f} (stop under {s['lo']:,.1f})"})
+    # --- trendline breakout, both ways: a line with 3+ touches broken on volume; the breakout candle's close is the trigger (no pause). A short is the same scan on inverted prices.
+    for side in ("long", "short"):
+        long = side == "long"
+        dd = d if long else _inv_d(d)
+        for bo in tl_breakout.breakouts(dd["o"], dd["h"], dd["l"], dd["c"], dd["v"], p, min_vol=p.tlb_min_vol, channel=p.tlb_channel):
+            i, ln = bo["t"], bo["line"]
+            w = int(wk_of[i])
+            if i < 260 or w < 40:
+                continue
+            a_px = float(d["h"][ln["a"]] if long else d["l"][ln["a"]])
+            at_i = float(dd["h"][ln["a"]] + ln["slope"] * (i - ln["a"]))
+            line_i = at_i if long else 1.0 / at_i
+            atr_px = _features(d, i)["atr_pct"] / 100 * d["c"][i]
+            atr_px = atr_px if atr_px == atr_px else 0.0
+            stop = d["l"][i] - p.tlb_stop_atr * atr_px if long else d["h"][i] + p.tlb_stop_atr * atr_px
+            pl = plan_multiple(d["c"][i], stop, p.tlb_rr, replace(p, max_risk_pct=p.tlb_max_risk), side)
+            if pl is None:
+                continue
+            day = lambda x: dates[x].strftime("%Y-%m-%d")                           # noqa: E731
+            geo = {"from": day(ln["a"]), "to": day(i), "level": round(line_i, 2), "base": round(float(d["l"][i] if long else d["h"][i]), 2),
+                   "line": [day(ln["a"]), round(a_px, 2), day(i), round(line_i, 2)], "touches": [[day(j), round(float(d["h"][j] if long else d["l"][j]), 2)] for j in ln["touches"]], "break_date": day(i)}
+            chan = ln.get("channel")
+            if chan:                                                                # the channel's other rail (real prices) and the swing points that touch it
+                r0 = ln["rail"]["y0"]
+                rv = lambda k: r0 + ln["slope"] * (k - ln["a"])                     # noqa: E731
+                geo.update(channel=True, rail=[day(ln["a"]), round(rv(ln["a"]) if long else 1.0 / rv(ln["a"]), 2), day(i), round(rv(i) if long else 1.0 / rv(i), 2)],
+                           rail_touches=[[day(j), round(float(d["l"][j] if long else d["h"][j]), 2)] for j in ln["rail"]["touches"]])
+            what = (f"{'rising or flat' if long else 'falling or flat'} channel - a line through {len(ln['touches'])} swing {'highs' if long else 'lows'} and a parallel one through "
+                    f"{len(ln['rail']['touches'])} swing {'lows' if long else 'highs'}, over {ln['span']} sessions -" if chan else
+                    f"{'falling' if long else 'rising'} trendline through {len(ln['touches'])} swing {'highs' if long else 'lows'} over {ln['span']} sessions,")
+            triggers.append({"kind": "tlb", "side": side, "i": i, "w": w, "level": line_i, **pl, "geo": geo, "f": _features(d, i),
+                             "reason": (f"{what} broken by a {'green' if long else 'red'} daily candle closing {d['c'][i]:,.1f} {'above' if long else 'under'} the {'rail' if chan else 'line'} "
+                                        f"({line_i:,.1f}) on {bo['vol']:.1f}x its 20-day average volume; stop {p.tlb_stop_atr:g} ATR {'under' if long else 'over'} its "
+                                        f"{'low' if long else 'high'}, target {p.tlb_rr:g}x the risk")})
     # --- CIP, change in polarity (long): a resistance zone faced 2+ times is broken, price comes back and a green candle forms on the old resistance
     cp_hit, cp_wait = cip.scan(d["o"], d["h"], d["l"], d["c"], p)
 

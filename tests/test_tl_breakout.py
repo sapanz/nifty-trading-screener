@@ -228,4 +228,4 @@ def test_the_page_has_the_quality_filter_and_the_exit_choice():
     from pathlib import Path
     html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     assert 'id="paQual"' in html and 'id="paExit"' in html and 'r.exitMode === "trail"' in html and "Quality tag: passed" in html and "QUALITY" in html
-    assert "(state.paQual === \"all\" || (r.kind !== \"tlrc\" && r.kind !== \"cip\") || r.quality)" in html
+    assert "(state.paQual === \"all\" || (r.kind !== \"tlrc\" && r.kind !== \"cip\" && r.kind !== \"tlb\") || r.quality)" in html
