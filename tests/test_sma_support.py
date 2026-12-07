@@ -556,7 +556,7 @@ def test_the_section_has_one_strategy_selector_with_the_four_lists_and_none_of_t
     assert [o for o in ("Swing crossover", "Swing support", "Weekly crossover", "Weekly support") if o in sel] == ["Swing crossover", "Swing support", "Weekly crossover", "Weekly support"]
     for needle in ('id="smaSup"', 'id="smaQual"', 'id="smaVol"', 'id="smaFo"', "function renderSmaSupport", 'liveJson("sma_support.json", "dashboard-setups")', '"smas"'):
         assert needle in html, needle
-    section = html[html.index('id="smaSup"'):html.index('id="momNear"')] + html[html.index("function smaDaily()"):html.index("function noN(")] + html[html.index("function renderSmaSupport()"):html.index("function renderSmaSupport()") + 7000]
+    section = html[html.index('id="smaSup"'):html.index("</section>", html.index('id="smaSup"'))] + html[html.index("function smaDaily()"):html.index("function noN(")] + html[html.index("function renderSmaSupport()"):html.index("function renderSmaSupport()") + 7000]
     for gone in ('id="smaSide"', 'id="smaBr"', 'id="smaBrLbl"', 'id="smaPreset', "SMA_PRESET", "smaBrMin", "smaSecTh", "Bearish", "Direction", "state.smaSide", "state.smaBr", "smaSupportOn", "smaWeeklyLong", 'id="smaEntryH"'):
         assert gone not in section, gone
     assert "sma_support.json" in (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
