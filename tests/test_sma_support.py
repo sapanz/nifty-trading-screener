@@ -438,7 +438,7 @@ def test_the_backtest_list_has_the_crossover_rows_the_quality_column_and_the_col
     frames = {"A": df, "B": df}
     h_ = ss.history(frames, {"A": "Up", "B": "Up"}, {"A"})
     json.dumps(h_)
-    assert h_["cols"] == ss.HIST_COLS and h_["cols"][-4:] == ["vr", "sec", "br", "q"] and h_["fo"] == [s for s in h_["symbols"] if s == "A"]
+    assert h_["cols"] == ss.HIST_COLS and h_["cols"][-5:] == ["vr", "sec", "br", "q", "sl"] and h_["fo"] == [s for s in h_["symbols"] if s == "A"]
     col = {k: i for i, k in enumerate(h_["cols"])}
     rows = [r for r in h_["rows"] if r[col["tf"]] == 0 and r[col["side"]] == 0]
     assert rows and all(r[col["ent"]] >= r[col["sig"]] and r[col["ext"]] >= r[col["ent"]] and r[col["target"]] == 0 and r[col["out"]] in (0, 3, 2) and r[col["q"]] in (0, 1) for r in rows)
@@ -593,3 +593,20 @@ def test_the_moving_average_section_is_the_first_section_of_the_swing_tab():
     html = _page()
     order = [m for m in ("smaSup", "strongest", "momentum", "momNear", "movers", "leaderTr", "fwdLog", "secSectors", "secTable") if f'<section id="{m}"' in html]
     assert order[0] == "smaSup" and html.index('<section id="smaSup"') < html.index('<section id="strongest"') < html.index('<section id="momentum"') < html.index('<section id="momNear"')
+
+
+def test_steepest_average_is_a_filter_a_sort_and_a_column_in_both_views():
+    html = _page()
+    for needle in ('id="smaSlope"', '<option value="steep">Steepest average</option>', "function smaSlopeOk(v)", "smaSlopeOk(r.slope)", "smaSlopeOk(r[C.sl])", "sl: 17", 'title="How much the average rose over the last 10 sessions', ">Steepness</th>",
+                   '["vr", "steep", "rr", "risk"]', '["smaSlope", "value"]', "smaSlope: state.smaSlope"):
+        assert needle in html, needle
+    assert ss.HIST_COLS[-1] == "sl"
+    df0, t = _cross_world(n=360, t=300, vol_t=3e6)
+    sig = [x for x in ss.signals(df0, "D", None) if x["i"] == 300][0]
+    px = sig["entry"]
+    df, _ = _cross_world(n=360, t=300, vol_t=3e6, after=[(px * 1.002, px * 1.01, px * 0.995, px * 1.005), (px, px * 1.003, sig["stop"] * 0.99, px * 0.97)])      # filled on day 1, stopped on day 2
+    h = ss.history({"A": df}, {}, set())
+    col = {k: i for i, k in enumerate(h["cols"])}
+    assert h["rows"] and all(isinstance(r[col["sl"]], float) for r in h["rows"])
+    sig = [x for x in ss.signals(df, "D", None) if x["i"] == 300][0]
+    assert abs(sig["slope"] - (df["close"].rolling(21).mean().iloc[300] / df["close"].rolling(21).mean().iloc[290] - 1) * 100) < 1e-9

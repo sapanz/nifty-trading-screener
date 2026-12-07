@@ -520,7 +520,7 @@ def crossover_quality(breadth_pct: float | None, vol: float | None, liq: float |
 
 EPOCH = pd.Timestamp("2000-01-01")
 HIST_MIN_VOLUME = 1.0                       # the backtest list keeps the trades whose volume was at least this multiple of the 20-day (20-week) average
-HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "br", "q"]
+HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "br", "q", "sl"]
 HIST_OUT = ["stop", "target", "time", "trail"]
 
 
@@ -554,7 +554,7 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                                  round(sig["vr"], 2), int(bool(sig["sector_ok"])),
                                  -1 if breadth_at(breadth if tf in WEEKLY else breadth_d, sig["date"]) is None else int(round(breadth_at(breadth if tf in WEEKLY else breadth_d, sig["date"]))),
                                  int(side == "long" and (crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])) if tf in ("D", "S")
-                                                         else weekly_quality(breadth_at(breadth, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"]))))])
+                                                         else weekly_quality(breadth_at(breadth, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])))), round(sig["slope"], 1)])
         if mine:
             symbols.append(symbol)
             rows += [[len(symbols) - 1] + m[1:] for m in mine]
