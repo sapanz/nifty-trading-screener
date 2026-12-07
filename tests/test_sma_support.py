@@ -587,3 +587,9 @@ def test_the_support_list_columns_and_the_backtest_codes_are_on_the_page():
         assert needle in html, needle
     for gone in ("Bearish resistance", "Bullish support", "Bearish support"):
         assert gone not in html, gone
+
+
+def test_the_moving_average_section_is_the_first_section_of_the_swing_tab():
+    html = _page()
+    order = [m for m in ("smaSup", "strongest", "momentum", "momNear", "movers", "leaderTr", "fwdLog", "secSectors", "secTable") if f'<section id="{m}"' in html]
+    assert order[0] == "smaSup" and html.index('<section id="smaSup"') < html.index('<section id="strongest"') < html.index('<section id="momentum"') < html.index('<section id="momNear"')

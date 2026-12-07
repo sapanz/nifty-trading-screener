@@ -271,6 +271,36 @@
     <h3 class="tdSub">Is it working?</h3>
     <div id="tdVerdict" class="momBanner"></div>
   </section>
+  <section id="smaSup" aria-labelledby="smaH" hidden>
+    <h2 id="smaH">Moving average strategies <small id="smaCount"></small></h2>
+    <div class="controls">
+      <div class="mode" role="group" aria-label="Today's list or past trades">
+        <button type="button" id="smaViewLive" aria-pressed="true">Today's setups</button>
+        <button type="button" id="smaViewHist" aria-pressed="false">Backtest: past trades</button>
+      </div>
+    </div>
+    <div class="controls">
+      <label>Strategy <select id="smaTf" aria-label="Which strategy"><option value="D">Swing crossover</option><option value="S">Swing support</option><option value="W">Weekly crossover</option><option value="WS">Weekly support</option></select></label>
+      <label id="smaQualLbl" title="A strong market (restless or broad for the swing lists, broad for the weekly lists) and a stock on the mid- or small-cap side (among the less traded)"><input type="checkbox" id="smaQual"> Quality setups only</label>
+      <label class="smaLive">Volume of new setups <select id="smaVol" aria-label="Volume filter for the new setups"><option value="any">Off</option><option value="1">at least 1.0x</option><option value="1.2">at least 1.2x</option><option value="1.5">at least 1.5x</option><option value="2">at least 2x</option></select></label>
+      <label><input type="checkbox" id="smaFo"> F&amp;O stocks only</label>
+      <label class="smaHist" hidden>Year <select id="smaYear" aria-label="Year of the signal"><option value="all">All</option></select></label>
+      <label class="smaHist" hidden>Result <select id="smaResult" aria-label="How the trade ended"><option value="all">All</option><option value="target">Target hit</option><option value="stop">Stopped</option><option value="time">Time exit</option><option value="trail">Exit signal (sold)</option><option value="win">Ended in profit</option><option value="loss">Ended in loss</option></select></label>
+      <label class="smaHist" hidden>Volume <select id="smaVolH" aria-label="Volume filter for the past trades"><option value="any">Off</option><option value="1">at least 1.0x</option><option value="1.2">at least 1.2x</option><option value="1.5">at least 1.5x</option><option value="2">at least 2x</option></select></label>
+      <label class="smaHist" hidden>Sort by <select id="smaHSort" aria-label="Order of the past trades"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="best">Best result</option><option value="worst">Worst result</option><option value="vr">Volume (highest first)</option><option value="rr">Reward : risk</option><option value="risk">Smallest risk</option></select></label>
+      <label class="smaHist" hidden>Show <select id="smaShow" aria-label="Rows to show"><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label>
+      <label class="smaLive">Sort by <select id="smaSort" aria-label="Order of the table"><option value="new">Newest signal first</option><option value="risk">Smallest risk</option><option value="vr">Volume (highest first)</option></select></label>
+    </div>
+    <div id="smaHistStats" class="momBanner smaHist" hidden></div>
+    <div class="tablewrap smaHist" hidden><table id="smaHistTable">
+      <thead><tr><th>#</th><th>Stock</th><th>Signal</th><th>Entry date</th><th>Entry</th><th>Exit date</th><th>Exit</th><th>Result</th><th>Return</th><th>R</th><th>Volume</th></tr></thead>
+      <tbody id="smaHistRows"></tbody>
+    </table></div>
+    <div class="tablewrap smaLive"><table id="smaTable">
+      <thead><tr><th>#</th><th>Stock</th><th>Signal</th><th>Status</th><th>Entry</th><th>Stop</th><th id="smaTgtH">Exit</th><th>Risk</th><th class="smaRwTh" hidden>Reward</th><th class="smaRwTh" hidden>R:R</th><th title="Signal candle's volume / the average of the 20 sessions (weeks) before it">Volume</th></tr></thead>
+      <tbody id="smaRows"></tbody>
+    </table></div>
+  </section>
   <section id="strongest" aria-labelledby="sbH" hidden>
     <h2 id="sbH">Strongest order blocks <small id="sbCount"></small></h2>
     <div class="controls">
@@ -302,36 +332,6 @@
       <label>Volume thrust <select id="mVt" aria-label="Keep only stocks whose recent volume confirms the move"><option value="any">Off</option><option value="1.2">≥ 1.2×</option><option value="1.5">≥ 1.5×</option><option value="2">≥ 2×</option></select></label>
     </div>
     <div class="scols"><div id="mBullCol"><h3 class="up">▲ Strongest</h3><div id="mBull"></div></div><div id="mBearCol"><h3 class="down">▼ Weakest</h3><div id="mBear"></div></div></div>
-  </section>
-  <section id="smaSup" aria-labelledby="smaH" hidden>
-    <h2 id="smaH">Moving average strategies <small id="smaCount"></small></h2>
-    <div class="controls">
-      <div class="mode" role="group" aria-label="Today's list or past trades">
-        <button type="button" id="smaViewLive" aria-pressed="true">Today's setups</button>
-        <button type="button" id="smaViewHist" aria-pressed="false">Backtest: past trades</button>
-      </div>
-    </div>
-    <div class="controls">
-      <label>Strategy <select id="smaTf" aria-label="Which strategy"><option value="D">Swing crossover</option><option value="S">Swing support</option><option value="W">Weekly crossover</option><option value="WS">Weekly support</option></select></label>
-      <label id="smaQualLbl" title="A strong market (restless or broad for the swing lists, broad for the weekly lists) and a stock on the mid- or small-cap side (among the less traded)"><input type="checkbox" id="smaQual"> Quality setups only</label>
-      <label class="smaLive">Volume of new setups <select id="smaVol" aria-label="Volume filter for the new setups"><option value="any">Off</option><option value="1">at least 1.0x</option><option value="1.2">at least 1.2x</option><option value="1.5">at least 1.5x</option><option value="2">at least 2x</option></select></label>
-      <label><input type="checkbox" id="smaFo"> F&amp;O stocks only</label>
-      <label class="smaHist" hidden>Year <select id="smaYear" aria-label="Year of the signal"><option value="all">All</option></select></label>
-      <label class="smaHist" hidden>Result <select id="smaResult" aria-label="How the trade ended"><option value="all">All</option><option value="target">Target hit</option><option value="stop">Stopped</option><option value="time">Time exit</option><option value="trail">Exit signal (sold)</option><option value="win">Ended in profit</option><option value="loss">Ended in loss</option></select></label>
-      <label class="smaHist" hidden>Volume <select id="smaVolH" aria-label="Volume filter for the past trades"><option value="any">Off</option><option value="1">at least 1.0x</option><option value="1.2">at least 1.2x</option><option value="1.5">at least 1.5x</option><option value="2">at least 2x</option></select></label>
-      <label class="smaHist" hidden>Sort by <select id="smaHSort" aria-label="Order of the past trades"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="best">Best result</option><option value="worst">Worst result</option><option value="vr">Volume (highest first)</option><option value="rr">Reward : risk</option><option value="risk">Smallest risk</option></select></label>
-      <label class="smaHist" hidden>Show <select id="smaShow" aria-label="Rows to show"><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label>
-      <label class="smaLive">Sort by <select id="smaSort" aria-label="Order of the table"><option value="new">Newest signal first</option><option value="risk">Smallest risk</option><option value="vr">Volume (highest first)</option></select></label>
-    </div>
-    <div id="smaHistStats" class="momBanner smaHist" hidden></div>
-    <div class="tablewrap smaHist" hidden><table id="smaHistTable">
-      <thead><tr><th>#</th><th>Stock</th><th>Signal</th><th>Entry date</th><th>Entry</th><th>Exit date</th><th>Exit</th><th>Result</th><th>Return</th><th>R</th><th>Volume</th></tr></thead>
-      <tbody id="smaHistRows"></tbody>
-    </table></div>
-    <div class="tablewrap smaLive"><table id="smaTable">
-      <thead><tr><th>#</th><th>Stock</th><th>Signal</th><th>Status</th><th>Entry</th><th>Stop</th><th id="smaTgtH">Exit</th><th>Risk</th><th class="smaRwTh" hidden>Reward</th><th class="smaRwTh" hidden>R:R</th><th title="Signal candle's volume / the average of the 20 sessions (weeks) before it">Volume</th></tr></thead>
-      <tbody id="smaRows"></tbody>
-    </table></div>
   </section>
   <section id="momNear" aria-labelledby="mnH" hidden>
     <h2 id="mnH">Momentum stocks near a zone or trendline <small id="mnCount"></small></h2>
