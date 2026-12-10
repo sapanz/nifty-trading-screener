@@ -37,6 +37,14 @@ SIDES = ("long", "short")
 TF["S"] = dict(n=21, slope_bars=10, slope_pct=1.0, short_up=3, near_pct=1.5, below_pct=3.0, min_risk=0.5, max_risk=8.0, max_hold=20, vol_default=0.0, name="moving average")
 # ... and the weekly SUPPORT list (the 30-week strategy): a green weekly candle on a rising 30-week average, no target, trailing exit.
 TF["WS"] = dict(n=30, slope_bars=8, slope_pct=1.0, short_up=4, near_pct=3.0, below_pct=5.0, min_risk=1.0, max_risk=8.0, vol_default=0.0, close_under_pct=1.0, name="moving average")
+# ... and the MOMENTUM SCREENER (Supertrend, added Dec 2026): a Supertrend that turns from red to green on a green candle that closes over the 21-day average, with the green candle's volume at
+# least that of the recent red candles, in a MOMENTUM stock (the top 20% of the dashboard's momentum rank). Buy above the candle's high, stop under its low, out after 10 sessions or at the next open
+# after the Supertrend turns red again. Settings and exits from the backtest (README, "Momentum screener").
+ST_PERIOD, ST_MULT = 10, 2.0         # the Supertrend: ATR period and multiplier (the faster setting; 10 and 3 had no edge on short holds)
+ST_MOM_MIN = 0.80                    # momentum rank (0-1, the average percentile of the 20- and 60-session returns among the stocks of the build) of at least this: the top 20%
+ST_VOL_BACK = 10                     # the red candles of the last 10 sessions: the flip candle's volume must be at least their average
+ST_HOLD = 10
+TF["ST"] = dict(n=21, min_risk=0.3, max_risk=20.0, vol_default=0.0, hold=ST_HOLD, name="moving average")
 SUPPORT = ("S", "WS")                # the two support lists (long only); "D" / "W" are the crossovers
 MIN_RR, DEFAULT_RR, MAX_RR = 1.5, 3.0, 4.0
 P = pa.Params()
@@ -65,7 +73,7 @@ def flag_for(flags: dict | None, tf: str, side: str) -> pd.Series | None:
     """The sector flag a trade needs: strong for a long, weak for a short."""
     if not flags:
         return None
-    return flags.get(("d" if tf in ("D", "S") else "w") + ("w" if side == "short" else ""))
+    return flags.get(("d" if tf in ("D", "S", "ST") else "w") + ("w" if side == "short" else ""))
 
 
 def _asof(flag: pd.Series | None, date: pd.Timestamp) -> bool:
@@ -132,7 +140,7 @@ def _upper_wick(o: float, h: float, l: float, c: float, frac: float) -> bool:
     return frac <= 0 or (rng > 0 and (h - max(o, c)) >= frac * rng)
 
 
-def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str = "long") -> list[dict]:
+def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str = "long", mom: pd.Series | None = None) -> list[dict]:
     """Every crossover in the stock's history (see the module docstring): the signal candle's index `i` in daily bars, its `date`, the trigger price `entry` (above its high for a long, below
     its low for a short), the `stop`, no target, the volume ratio `vr` (the candle's volume against the 20 sessions / weeks before it), the average's slope `slope` (% over 10 sessions / 8 weeks)
     and whether the sector supported the side (information only). Nothing looks ahead."""
@@ -144,6 +152,8 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
         return support_signals(df, sector_flag) if long else []                                   # the support lists are long only
     if tf == "WS":
         return weekly_support_signals(df, sector_flag) if long else []
+    if tf == "ST":
+        return st_signals(df, sector_flag, mom) if long else []                                   # the momentum screener is long only
     dates = pd.DatetimeIndex(df.index).normalize()
     O, H, L, C = (df[c].to_numpy(float) for c in ("open", "high", "low", "close"))
     V = df["volume"].to_numpy(float) if "volume" in df else np.full(len(df), np.nan)
@@ -193,6 +203,136 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
                     "entry": entry, "stop": stop, "target": None, "target_kind": "trail", "risk_pct": abs(entry - stop) / entry * 100, "reward_pct": None, "rr": None,
                     "vr": float(wV[w] / base) if base and base > 0 else None, "sector_ok": _asof(sector_flag, wd[w])})
     return out
+
+
+def supertrend(H: np.ndarray, L: np.ndarray, C: np.ndarray, period: int = ST_PERIOD, mult: float = ST_MULT) -> tuple[np.ndarray, np.ndarray]:
+    """The Supertrend (the usual TradingView form): the ATR by Wilder's smoothing of the true range, bands = (high + low) / 2 -/+ `mult` x ATR carried forward. Returns (line, up): the
+    line is the lower band in a green phase and the upper band in a red one, `up[t]` is True while it is green. A close over the upper band turns it green, a close under the lower band red."""
+    n = len(C)
+    tr = np.r_[H[0] - L[0], np.maximum.reduce([H[1:] - L[1:], np.abs(H[1:] - C[:-1]), np.abs(L[1:] - C[:-1])])] if n else np.array([])
+    atr = np.full(n, np.nan)
+    if n > period:
+        atr[period - 1] = tr[:period].mean()
+        for i in range(period, n):
+            atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period
+    hl2 = (H + L) / 2
+    ub, lb = hl2 + mult * atr, hl2 - mult * atr
+    fu, fl = ub.copy(), lb.copy()
+    up = np.zeros(n, bool)
+    line = np.full(n, np.nan)
+    for i in range(period, n):
+        if i > period:
+            fu[i] = ub[i] if (ub[i] < fu[i - 1] or C[i - 1] > fu[i - 1]) else fu[i - 1]
+            fl[i] = lb[i] if (lb[i] > fl[i - 1] or C[i - 1] < fl[i - 1]) else fl[i - 1]
+            up[i] = (not C[i] < fl[i]) if up[i - 1] else bool(C[i] > fu[i])
+        else:
+            up[i] = bool(C[i] > fu[i])
+        line[i] = fl[i] if up[i] else fu[i]
+    return line, up
+
+
+def momentum_rank(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Each stock's momentum rank by session, 0-1 (1 = the strongest of `frames`): the average of its percentile ranks of the 20- and 60-session returns - the dashboard's momentum rank."""
+    close = pd.DataFrame({s: df["close"].set_axis(pd.DatetimeIndex(df.index).normalize()) for s, df in frames.items()}).sort_index()
+    return (close.pct_change(20, fill_method=None).rank(axis=1, pct=True) + close.pct_change(60, fill_method=None).rank(axis=1, pct=True)) / 2
+
+
+def st_signals(df: pd.DataFrame, sector_flag: pd.Series | None = None, mom: pd.Series | None = None) -> list[dict]:
+    """The momentum screener's signal candles (see the constants): the Supertrend turns green on a GREEN candle that closes over the 21-day average, its volume at least the average volume of the
+    red candles of the last 10 sessions, and - when `mom` (this stock's momentum rank by date) is given - a rank in the top 20%. Entry above the candle's high next session only, stop 0.1% under
+    its low (risk 0.3-20%), no target. `vr` = the candle's volume over the red candles' average volume. Nothing looks ahead."""
+    cfg = TF["ST"]
+    dates = pd.DatetimeIndex(df.index).normalize()
+    O, H, L, C = (df[c].to_numpy(float) for c in ("open", "high", "low", "close"))
+    V = df["volume"].to_numpy(float) if "volume" in df else np.full(len(df), np.nan)
+    line, up = supertrend(H, L, C)
+    sma = pd.Series(C).rolling(cfg["n"]).mean().to_numpy()
+    out = []
+    for t in range(max(60, ST_PERIOD + 2), len(C)):
+        if not (up[t] and not up[t - 1] and C[t] > O[t] and C[t] > sma[t] and not np.isnan(sma[t - 10])):
+            continue
+        reds = [k for k in range(t - ST_VOL_BACK, t) if C[k] < O[k]]
+        base = np.nanmean(V[reds]) if reds else np.nan
+        if not base > 0 or not V[t] >= base:
+            continue
+        rank = _val(mom, dates[t]) if mom is not None else None
+        if mom is not None and not (rank is not None and rank >= ST_MOM_MIN):
+            continue
+        entry, stop = float(H[t]), float(L[t] * (1 - STOP_BUFFER))
+        if not cfg["min_risk"] <= (entry - stop) / entry * 100 <= cfg["max_risk"]:
+            continue
+        out.append({"tf": "ST", "side": "long", "i": t, "date": dates[t], "sma": float(sma[t]), "slope": float((sma[t] / sma[t - 10] - 1) * 100), "entry": entry, "stop": stop, "target": None,
+                    "target_kind": "time", "risk_pct": (entry - stop) / entry * 100, "reward_pct": None, "rr": None, "vr": float(V[t] / base), "sector_ok": _asof(sector_flag, dates[t]),
+                    "mom": None if rank is None else float(rank * 100), "st_line": float(line[t])})
+    return out
+
+
+def _outcome_st(df: pd.DataFrame, sig: dict) -> dict | None:
+    """The screener's trade as taken: a stop order above the candle's high on the NEXT session only (filled at the trigger, or at the open on a gap); stop first (a gap through it fills at the open);
+    out at the close of the 10th session, or at the next open after the first close under the Supertrend line (a red phase). `exit_due` marks a trade whose latest close is under the line: it is sold
+    at the next open. Still held at the end of the data: reason "open"."""
+    O, H, L, C = (df[c].to_numpy(float) for c in ("open", "high", "low", "close"))
+    n = len(C)
+    e = sig["i"] + 1
+    if e >= n or not H[e] > sig["entry"]:
+        return None
+    entry, stop = max(O[e], sig["entry"]), sig["stop"]
+    _, up = supertrend(H, L, C)
+    last = min(n, e + ST_HOLD) - 1
+    for k in range(e, last + 1):
+        if k > e and O[k] <= stop:
+            return {"entry_i": e, "entry": float(entry), "exit_i": k, "exit": float(O[k]), "reason": "stop"}
+        if L[k] <= stop:
+            return {"entry_i": e, "entry": float(entry), "exit_i": k, "exit": float(stop), "reason": "stop"}
+        if not up[k] and k < e + ST_HOLD - 1:
+            if k + 1 < n:
+                return {"entry_i": e, "entry": float(entry), "exit_i": k + 1, "exit": float(O[k + 1]), "reason": "trail"}
+            return {"entry_i": e, "entry": float(entry), "exit_i": k, "exit": float(C[k]), "reason": "open", "exit_due": True}
+    return {"entry_i": e, "entry": float(entry), "exit_i": last, "exit": float(C[last]), "reason": "time" if e + ST_HOLD <= n else "open"}
+
+
+def live_st(df: pd.DataFrame, sector_flag: pd.Series | None, mom: pd.Series | None) -> list[dict]:
+    """The screener's setups that can still be traded as of the last close: the signal candle is up to 12 sessions old - 'waiting' while it is the last candle (the stop order is for the next
+    session), 'triggered' while the trade is held (not stopped, not past its 10th session, the Supertrend not red at the last close)."""
+    n = len(df)
+    out = []
+    for sig in st_signals(df, sector_flag, mom):
+        age = n - 1 - sig["i"]
+        if age > ST_HOLD + 2:
+            continue
+        tr = outcome(df, sig)
+        if tr is None:
+            if age:
+                continue
+            status, entry = "waiting", sig["entry"]
+        else:
+            if tr["reason"] in ("stop", "trail", "time") or tr.get("exit_due"):
+                continue
+            status, entry = "triggered", tr["entry"]
+        out.append({**sig, "status": status, "exit_watch": None, "entry": float(entry), "price": float(df["close"].iloc[-1]), "risk_pct": (entry - sig["stop"]) / entry * 100, "age": age})
+    return out
+
+
+def st_stats(frames: dict[str, pd.DataFrame], rank: pd.DataFrame) -> dict:
+    """What the screener did in the past (the page shows it): the closed trades of every setup in `frames`, the share whose best price in the week of the entry (5 sessions) reached +3% over the
+    entry, the median best gain of that week and the average result of the trade as taken (after costs)."""
+    n, reach, best, res = 0, 0, [], []
+    for symbol, df in frames.items():
+        if len(df) < 260 or symbol not in rank:
+            continue
+        H = df["high"].to_numpy(float)
+        for sig in st_signals(df, None, rank[symbol]):
+            tr = outcome(df, sig)
+            if tr is None or tr["reason"] == "open" or tr["entry_i"] + 4 >= len(df):
+                continue
+            e = tr["entry_i"]
+            mfe = (H[e:e + 5].max() / tr["entry"] - 1) * 100
+            n += 1
+            reach += mfe >= 3.0
+            best.append(mfe)
+            res.append(pct_and_r(tr, sig)[0])
+    return {"n": n, "reach3_pct": round(100 * reach / n, 1) if n else None, "median_best_pct": round(float(np.median(best)), 1) if n else None, "avg_pct": round(float(np.mean(res)), 2) if n else None,
+            "wins_pct": round(100 * float(np.mean([x > 0 for x in res])), 1) if n else None}
 
 
 def _plan(entry: float, stop: float, wH: np.ndarray, w: int) -> dict | None:
@@ -333,6 +473,8 @@ def outcome(df: pd.DataFrame, sig: dict) -> dict | None:
         return _outcome_target(df, sig)
     if sig["tf"] == "WS":
         return _outcome_weekly_trail(df, sig)
+    if sig["tf"] == "ST":
+        return _outcome_st(df, sig)
     long = sig.get("side", "long") == "long"
     dates = pd.DatetimeIndex(df.index).normalize()
     O, H, L, C = (df[c].to_numpy(float) for c in ("open", "high", "low", "close"))
@@ -387,17 +529,19 @@ def pct_and_r(trade: dict, sig: dict) -> tuple[float, float]:
 
 
 # ---------------------------------------------------------------- the live list
-CANDLES = {"D": 90, "W": 80, "S": 90, "WS": 80}
+CANDLES = {"D": 90, "W": 80, "S": 90, "WS": 80, "ST": 90}
 WEEKLY = ("W", "WS")                # the weekly lists (30-week average): crossover and support
-HIST_TF = {"D": 0, "W": 1, "S": 2, "WS": 3}
+HIST_TF = {"D": 0, "W": 1, "S": 2, "WS": 3, "ST": 4}
 
 
-def live(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, asof: pd.Timestamp, side: str = "long") -> list[dict]:
+def live(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, asof: pd.Timestamp, side: str = "long", mom: pd.Series | None = None) -> list[dict]:
     """The setups that can still be traded as of the last close. Daily: the signal candle is up to CROSS_LIVE_DAYS sessions old - 'waiting' while it is the last candle (the stop order is for the
     next session), 'triggered' while the trade is held (the next session went through it and neither the stop nor the exit signal has fired). Weekly: the same over the last CROSS_LIVE_WEEKS weeks.
     `exit_watch` is the level the next session (week) must not break when the last period armed the exit."""
     if tf in SUPPORT:
         return live_support(df, tf, sector_flag, asof) if side == "long" else []
+    if tf == "ST":
+        return live_st(df, sector_flag, mom) if side == "long" else []
     n = len(df)
     sg = 1 if side == "long" else -1
     out = []
@@ -466,19 +610,20 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
     asof = max(pd.DatetimeIndex(df.index).normalize()[-1] for df in frames.values())
     breadth, breadth_d = breadth_weekly(frames), breadth_daily(frames)
     mvol, liq = market_vol(frames), turnover_rank(frames)
+    mrank = momentum_rank(frames)
     rows = []
     for symbol, df in frames.items():
         sec = sectors.get(symbol)
         wk = weekly_bars(df.set_axis(pd.DatetimeIndex(df.index).normalize()))
-        for tf in ("D", "W", "S", "WS"):
+        for tf in ("D", "W", "S", "WS", "ST"):
             cfg = TF[tf]
             bars, closes = (wk, wk["close"].to_numpy(float)) if tf in WEEKLY else (df, df["close"].to_numpy(float))
             bars = bars.tail(CANDLES[tf])
             avg = pd.Series(closes).rolling(cfg["n"]).mean().to_numpy()[-len(bars):]
             for side in SIDES:
-                if side == "short" and (symbol not in fo or tf in SUPPORT):
+                if side == "short" and (symbol not in fo or tf in SUPPORT or tf == "ST"):
                     continue
-                found = live(df, tf, flag_for(flags.get(sec), tf, side), asof, side)
+                found = live(df, tf, flag_for(flags.get(sec), tf, side), asof, side, mrank[symbol] if tf == "ST" and symbol in mrank else None)
                 for r in sorted(found, key=lambda x: x["date"])[-1:]:                      # the latest signal per stock, timeframe and side
                     rows.append({
                         "symbol": symbol, "fo": symbol in fo, "sector": sec, "tf": tf, "side": side, "status": r["status"], "age": r["age"], "signal_date": r["date"].strftime("%Y-%m-%d"),
@@ -486,7 +631,8 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                         "target": None if r["target"] is None else round(r["target"], 2), "target_kind": r["target_kind"], "trail": r["target_kind"] == "trail", "risk_pct": round(r["risk_pct"], 2),
                         "reward_pct": None if r["reward_pct"] is None else round(r["reward_pct"], 2), "rr": None if r["rr"] is None else round(r["rr"], 2),
                         "breadth": breadth_at(breadth if tf in WEEKLY else breadth_d, r["date"]), "exit_watch": None if r.get("exit_watch") is None else round(r["exit_watch"], 2),
-                        "quality": bool(side == "long" and (crossover_quality(breadth_at(breadth_d, r["date"]), _val(mvol, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])) if tf in ("D", "S")
+                        "mom": None if r.get("mom") is None else round(r["mom"]),
+                        "quality": bool(side == "long" and tf != "ST" and (crossover_quality(breadth_at(breadth_d, r["date"]), _val(mvol, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])) if tf in ("D", "S")
                                                             else weekly_quality(breadth_at(breadth, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])))),
                         "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags,
                         "reason": reason(r, cfg),
@@ -497,7 +643,8 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
             "breadth_now": breadth_at(breadth, breadth.index[-1]) if len(breadth) else None, "breadth_now_d": breadth_at(breadth_d, breadth_d.index[-1]) if len(breadth_d) else None, "gate_breadth": GATE_BREADTH,
             "market_vol_now": None if not len(mvol) or np.isnan(mvol.iloc[-1]) else round(float(mvol.iloc[-1]), 1),
             "cross_gate": {"breadth": CROSS_GATE_BREADTH, "vol": CROSS_GATE_VOL, "liq": CROSS_LIQ},
-            "defaults": {k: TF[k]["vol_default"] for k in TF}}
+            "defaults": {k: TF[k]["vol_default"] for k in TF}, "st_stats": st_stats(frames, mrank),
+            "st": {"period": ST_PERIOD, "mult": ST_MULT, "mom_min": ST_MOM_MIN, "hold": ST_HOLD}}
 
 
 CROSS_LIVE_DAYS = 60                # a daily crossover stays on the live list while it is still held, up to this many sessions after the signal
@@ -544,17 +691,18 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
     flags = sector_flags(frames, sectors)
     breadth, breadth_d = breadth_weekly(frames), breadth_daily(frames)
     mvol, liq = market_vol(frames), turnover_rank(frames)
+    mrank = momentum_rank(frames)
     symbols, rows = [], []
     day = lambda d: int((pd.Timestamp(d).normalize() - EPOCH).days)             # noqa: E731
     for symbol, df in frames.items():
         sec = sectors.get(symbol)
         dates = pd.DatetimeIndex(df.index).normalize()
         mine = []
-        for tf in ("D", "W", "S", "WS"):
+        for tf in ("D", "W", "S", "WS", "ST"):
             for side in SIDES:
-                if side == "short" and (symbol not in fo or tf in SUPPORT):
+                if side == "short" and (symbol not in fo or tf in SUPPORT or tf == "ST"):
                     continue
-                for sig in signals(df, tf, flag_for(flags.get(sec), tf, side), side):
+                for sig in signals(df, tf, flag_for(flags.get(sec), tf, side), side, mrank[symbol] if tf == "ST" and symbol in mrank else None):
                     if sig["vr"] is None or sig["vr"] < HIST_MIN_VOLUME:
                         continue
                     tr = outcome(df, sig)
@@ -565,7 +713,7 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                                  0 if sig["target"] is None else round(sig["target"], 2), day(dates[tr["exit_i"]]), round(tr["exit"], 2), HIST_OUT.index(tr["reason"]), round(pct, 2), round(r, 2),
                                  round(sig["vr"], 2), int(bool(sig["sector_ok"])),
                                  -1 if breadth_at(breadth if tf in WEEKLY else breadth_d, sig["date"]) is None else int(round(breadth_at(breadth if tf in WEEKLY else breadth_d, sig["date"]))),
-                                 int(side == "long" and (crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])) if tf in ("D", "S")
+                                 int(side == "long" and tf != "ST" and (crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])) if tf in ("D", "S")
                                                          else weekly_quality(breadth_at(breadth, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])))), round(sig["slope"], 1)])
         if mine:
             symbols.append(symbol)
@@ -576,6 +724,11 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
 
 def reason(r: dict, cfg: dict) -> str:
     vol_ = "" if r["vr"] is None else f"; volume {r['vr']:.1f}x its {'20-week' if r['tf'] == 'WS' else '20-day'} average"
+    if r["tf"] == "ST":
+        rank = "" if r.get("mom") is None else f" (rank {r['mom']:.0f} of 100)"
+        return (f"momentum screener: the Supertrend turned from red to green on a green candle that closed above the {cfg['name']} ({r['sma']:,.1f}), its volume {r['vr']:.1f}x the recent red candles', "
+                f"in a momentum stock{rank}; buy above its high {r['entry']:,.1f}, stop {r['stop']:,.1f} under its low, no target - out at the close of the {ST_HOLD}th session or at the next "
+                f"open after the Supertrend turns red again")
     if r["tf"] == "S":
         return (f"green daily candle on the rising {cfg['name']} ({r['sma']:,.1f}, up {r['slope']:.1f}% over {cfg['slope_bars']} sessions, stock in an up-trend); buy above its high {r['entry']:,.1f}, "
                 f"stop {r['stop']:,.1f} under its low, target {r['target']:,.1f} ({'the next weekly resistance' if r['target_kind'] == 'resistance' else '3 times the risk'}); out after {cfg['max_hold']} sessions at the latest{vol_}")

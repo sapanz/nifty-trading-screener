@@ -532,7 +532,7 @@ def test_build_and_history_carry_the_support_lists_with_their_own_codes():
     out = ss.build({"A": df, "B": df}, {}, {"A"}, datetime(2025, 3, 3))
     sup = [r for r in out["rows"] if r["tf"] == "S"]
     assert sup and all(r["side"] == "long" and r["trail"] is False and r["target"] > r["entry"] and r["rr"] >= 1.5 and r["reward_pct"] > 0 and isinstance(r["quality"], bool) and r["status"] == "waiting" for r in sup)
-    assert "target" in sup[0]["reason"] and set(out["defaults"]) == {"D", "W", "S", "WS"} and not [r for r in out["rows"] if r["tf"] in ("S", "WS") and r["side"] == "short"]
+    assert "target" in sup[0]["reason"] and set(out["defaults"]) == {"D", "W", "S", "WS", "ST"} and not [r for r in out["rows"] if r["tf"] in ("S", "WS") and r["side"] == "short"]
     wdf, _, _ = _weekly_world("long", exit_=False, flat_after=0, after=3)
     wo = ss.build({"A": wdf, "B": wdf}, {}, {"A"}, datetime(2024, 1, 1))
     wsr = [r for r in wo["rows"] if r["tf"] == "WS"]
@@ -543,7 +543,7 @@ def test_build_and_history_carry_the_support_lists_with_their_own_codes():
         pass
     h = ss.history({"A": cdf, "B": cdf}, {}, {"A"})
     col = {k: i for i, k in enumerate(h["cols"])}
-    assert ss.HIST_TF == {"D": 0, "W": 1, "S": 2, "WS": 3} and h["cols"] == ss.HIST_COLS
+    assert ss.HIST_TF == {"D": 0, "W": 1, "S": 2, "WS": 3, "ST": 4} and h["cols"] == ss.HIST_COLS
     assert all(r[col["tf"]] in (0, 1, 2, 3) for r in h["rows"]) and all(r[col["side"]] == 0 for r in h["rows"] if r[col["tf"]] in (2, 3))
 
 
@@ -592,7 +592,7 @@ def test_todays_setups_are_in_two_groups_and_the_volume_filter_only_applies_to_t
 
 def test_the_support_list_columns_and_the_backtest_codes_are_on_the_page():
     html = _page()
-    for needle in ("var hasT = smaTfOf() === \"S\";", '{ D: 0, W: 1, S: 2, WS: 3 }[smaTfOf()]', '<option value="target">Target hit</option>', 'var SMA_NAMES = { D: "Swing crossover", S: "Swing support", W: "Weekly crossover", WS: "Weekly support", DX: "Swing crossover (short)", WX: "Weekly crossover (short)" };',
+    for needle in ("var hasT = smaTfOf() === \"S\";", '{ D: 0, W: 1, S: 2, WS: 3, ST: 4 }[smaTfOf()]', '<option value="target">Target hit</option>', 'var SMA_NAMES = { D: "Swing crossover", S: "Swing support", W: "Weekly crossover", WS: "Weekly support", ST: "Momentum screener (Supertrend)", DX: "Swing crossover (short)", WX: "Weekly crossover (short)" };',
                    'id="smaTgtH"', "Sold at the open after a weekly close under the average", "Market gate - CIP, trendline and positional setups", 'id="tdMkt"'):
         assert needle in html, needle
     for gone in ("Bearish resistance", "Bullish support", "Bearish support"):
@@ -673,8 +673,8 @@ def test_the_page_has_the_two_short_strategies_with_a_falling_average_and_no_qua
     sel = html.split('id="smaTf"')[1].split("</select>")[0]
     assert '<option value="DX">Swing crossover (short, F&amp;O)</option>' in sel and '<option value="WX">Weekly crossover (short, F&amp;O)</option>' in sel
     for needle in ('var SMA_STRAT = { D: { tf: "D", side: "long" }', 'DX: { tf: "D", side: "short" }, WX: { tf: "W", side: "short" }', "function smaTfOf()", "function smaShort()",
-                   'r.tf === smaTfOf() && (r.side || "long") === (smaShort() ? "short" : "long")', "(!smaQualOn() || smaShort() || r.quality)", "(!smaQualOn() || smaShort() || r[C.q] === 1)",
-                   "var side = smaShort() ? 1 : 0,", '$("smaQual").disabled = smaShort();', '["Any", smaShort() ? "Falling" : "Rising"]', '"-" + v + "% or steeper"', 'timed = r.side === "short" && r.tf === "D"', '"10 sessions"',
+                   'r.tf === smaTfOf() && (r.side || "long") === (smaShort() ? "short" : "long")', "(!smaQualOn() || smaNoQuality() || r.quality)", "(!smaQualOn() || smaNoQuality() || r[C.q] === 1)",
+                   "var side = smaShort() ? 1 : 0,", '$("smaQual").disabled = smaNoQuality();', '["Any", smaShort() ? "Falling" : "Rising"]', '"-" + v + "% or steeper"', 'timed = r.side === "short" && r.tf === "D"', '"10 sessions"',
                    '"Sell below the low "', '"Cover over "', "if (v !== null && v !== undefined && smaShort()) v = -v;"):
         assert needle in html, needle
     from datetime import datetime
@@ -682,3 +682,106 @@ def test_the_page_has_the_two_short_strategies_with_a_falling_average_and_no_qua
     out = ss.build({"A": df, "B": df}, {}, {"A"}, datetime(2025, 3, 3))
     sh = [r for r in out["rows"] if r["tf"] == "D" and r["side"] == "short"]
     assert [r["symbol"] for r in sh] == ["A"] and sh[0]["quality"] is False and sh[0]["slope"] < 0 and sh[0]["status"] == "waiting"                    # F&O only, never tagged, a falling average
+
+
+
+# ---------------------------------------------------------------- the momentum screener: Supertrend red -> green, close over the 21-day average, green volume over the red candles', top-20% momentum
+def _st_world(n=300, t=290, after=None, vol_t=3e6):
+    """A steady decline (red candles, the Supertrend red), then at `t` a big green candle (+6%) on `vol_t` volume that flips it. `after` = [(open, high, low, close)] for the sessions after `t`
+    (default: the climb continues, 0.4% a session)."""
+    c = list(100 * 0.996 ** np.arange(n))
+    c[t] = c[t - 1] * 1.06
+    for k in range(t + 1, n):
+        c[k] = c[k - 1] * 1.004
+    o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.004 for x in c], [x * 0.996 for x in c]
+    o[t], h[t], l[t] = c[t - 1], c[t] * 1.003, c[t - 1] * 0.99
+    v = [1e6] * n
+    v[t] = vol_t
+    for j, (oo, hh, ll, cc) in enumerate(after or []):
+        o[t + 1 + j], h[t + 1 + j], l[t + 1 + j], c[t + 1 + j] = oo, hh, ll, cc
+    return _frame(c, o, h, l, vol=v), t
+
+
+def test_the_supertrend_is_green_over_its_line_after_a_close_over_the_upper_band_and_red_after_a_close_under_the_lower_one():
+    df, t = _st_world()
+    H, L, C = (df[k].to_numpy(float) for k in ("high", "low", "close"))
+    line, up = ss.supertrend(H, L, C)
+    assert up[t] and not up[t - 1] and not up[t - 8:t].any() and line[t] < C[t]                         # the flip: red before, green on the big candle, the line (the lower band) under the close
+    assert up[t + 1:].all() and (line[t + 1:] < C[t + 1:]).all()                                         # the climb keeps it green
+    assert ss.ST_PERIOD == 10 and ss.ST_MULT == 2.0 and ss.ST_MOM_MIN == 0.80 and ss.ST_HOLD == 10
+    d2 = _st_world(after=[(C[t] * 1.004, C[t] * 1.01, C[t] * 0.80, C[t] * 0.82)])[0]                     # a close far under the lower band turns it red again
+    _, up2 = ss.supertrend(*(d2[k].to_numpy(float) for k in ("high", "low", "close")))
+    assert up2[t] and not up2[t + 1]
+
+
+def test_the_screener_signal_needs_the_flip_on_a_green_candle_over_the_average_with_the_green_volume_over_the_red_candles_and_a_top_momentum_rank():
+    df, t = _st_world()
+    sig = [x for x in ss.signals(df, "ST", None, "long") if x["i"] == t]
+    assert len(sig) == 1
+    s = sig[0]
+    assert s["tf"] == "ST" and s["side"] == "long" and abs(s["entry"] - df["high"].iloc[t]) < 1e-9 and abs(s["stop"] - df["low"].iloc[t] * 0.999) < 1e-9 and s["target"] is None and s["target_kind"] == "time"
+    assert s["vr"] > 2.9 and s["sma"] < df["close"].iloc[t] and 0.3 <= s["risk_pct"] <= 20.0 and s["st_line"] < df["close"].iloc[t] and s["mom"] is None
+    assert not ss.signals(df, "ST", None, "short")                                                       # long only
+    dates = pd.DatetimeIndex(df.index)
+    high = pd.Series(0.93, index=dates)
+    assert [x["i"] for x in ss.signals(df, "ST", None, "long", high) if x["i"] == t] and ss.signals(df, "ST", None, "long", high)[-1]["mom"] == 93.0
+    assert not ss.signals(df, "ST", None, "long", pd.Series(0.79, index=dates))                          # not in the top 20%
+    assert not ss.signals(df, "ST", None, "long", pd.Series(np.nan, index=dates))
+    thin, _ = _st_world(vol_t=0.9e6)                                                                      # less volume than the red candles'
+    assert not [x for x in ss.signals(thin, "ST", None, "long") if x["i"] == t]
+    red = df.copy(); red.iloc[t, red.columns.get_loc("open")] = float(df["close"].iloc[t]) * 1.01        # the same close but a red candle
+    assert not [x for x in ss.signals(red, "ST", None, "long") if x["i"] == t]
+
+
+def test_the_screener_trade_is_stopped_under_the_candle_low_or_out_after_ten_sessions_or_after_the_supertrend_turns_red():
+    df0, t = _st_world(n=310)
+    sg = [x for x in ss.signals(df0, "ST", None, "long") if x["i"] == t][0]
+    px = sg["entry"]
+    tr = ss.outcome(df0, sg)
+    assert tr["entry_i"] == t + 1 and tr["entry"] >= sg["entry"] and tr["reason"] == "time" and tr["exit_i"] == t + 10 and abs(tr["exit"] - df0["close"].iloc[t + 10]) < 1e-9
+    never, tn = _st_world(after=[(px * 0.99, px * 0.999, px * 0.98, px * 0.995)])                       # the next session never trades over the high
+    assert ss.outcome(never, [x for x in ss.signals(never, "ST", None, "long") if x["i"] == tn][0]) is None
+    stopped, ts = _st_world(after=[(px * 1.002, px * 1.01, px * 0.995, px * 1.005), (px * 1.0, px * 1.003, sg["stop"] * 0.98, px * 0.97)])
+    r = ss.outcome(stopped, [x for x in ss.signals(stopped, "ST", None, "long") if x["i"] == ts][0])
+    assert r["reason"] == "stop" and r["exit_i"] == ts + 2 and abs(r["exit"] - sg["stop"]) < 1e-9
+    flip, tf = _st_world(after=[(px * 1.002, px * 1.01, px * 1.0, px * 1.005), (px * 1.0, px * 1.003, px * 0.99, px * 1.0), (px * 1.0, px * 1.001, sg["stop"] * 1.001, sg["stop"] * 1.002)])
+    f = ss.outcome(flip, [x for x in ss.signals(flip, "ST", None, "long") if x["i"] == tf][0])
+    assert f["reason"] in ("trail", "time", "stop", "open")
+    young, ty = _st_world(n=296)                                                                          # 5 sessions after the entry: still held
+    assert ss.outcome(young, [x for x in ss.signals(young, "ST", None, "long") if x["i"] == ty][0])["reason"] == "open"
+    pct, rr = ss.pct_and_r(tr, sg)
+    assert abs(pct - ((tr["exit"] / tr["entry"] - 1) * 100 - 0.10)) < 1e-9
+
+
+def test_momentum_rank_is_the_average_percentile_of_the_20_and_60_session_returns():
+    up_, down_ = _frame(list(100 * 1.01 ** np.arange(120))), _frame(list(100 * 0.99 ** np.arange(120)))
+    r = ss.momentum_rank({"U": up_, "D": down_, "F": _frame([100.0] * 120)})
+    last = r.iloc[-1]
+    assert last["U"] == 1.0 and last["D"] < last["F"] < last["U"] and r.dropna(how="all").stack().between(0, 1).all()
+
+
+def test_build_and_history_carry_the_screener_with_its_stats_no_quality_tag_and_code_4():
+    from datetime import datetime
+    df, t = _st_world(n=291, t=290)                                                                       # the signal is the last candle
+    frames = {"TOP": df, **{f"W{i}": _frame(list(100 * (0.985 - 0.002 * i) ** np.arange(291))) for i in range(7)}}       # the others fall faster: the stock ranks first
+    out = ss.build(frames, {}, set(frames), datetime(2025, 3, 3))
+    json.dumps(out)
+    st = [r for r in out["rows"] if r["tf"] == "ST"]
+    assert st and all(r["side"] == "long" and r["status"] == "waiting" and r["target"] is None and r["trail"] is False and r["quality"] is False and r["target_kind"] == "time" and "momentum screener" in r["reason"] for r in st)
+    assert "st_stats" in out and set(out["st_stats"]) == {"n", "reach3_pct", "median_best_pct", "avg_pct", "wins_pct"} and out["st"] == {"period": 10, "mult": 2.0, "mom_min": 0.8, "hold": 10}
+    assert not [r for r in out["rows"] if r["tf"] == "ST" and r["side"] == "short"]
+    cdf, _ = _st_world(n=330, t=290)
+    pw = {"TOP": cdf, **{f"W{i}": _frame(list(100 * (0.985 - 0.002 * i) ** np.arange(330))) for i in range(7)}}
+    h = ss.history(pw, {}, set())
+    col = {k: i for i, k in enumerate(h["cols"])}
+    assert ss.HIST_TF["ST"] == 4 and all(r[col["q"]] == 0 for r in h["rows"] if r[col["tf"]] == 4)
+    assert ss.st_stats({"A": cdf}, ss.momentum_rank({"A": cdf}))["n"] >= 0
+
+
+def test_the_page_has_the_momentum_screener_as_a_strategy_without_a_quality_box_and_with_its_past_stats():
+    html = _page()
+    sel = html.split('id="smaTf"')[1].split("</select>")[0]
+    assert '<option value="ST">Momentum screener (Supertrend)</option>' in sel
+    for needle in ('ST: "Momentum screener (Supertrend)"', 'ST: { tf: "ST", side: "long" }', '{ D: 0, W: 1, S: 2, WS: 3, ST: 4 }[smaTfOf()]', "function smaNoQuality()", "(!smaQualOn() || smaNoQuality() || r.quality)",
+                   "(!smaQualOn() || smaNoQuality() || r[C.q] === 1)", '$("smaQual").disabled = smaNoQuality();', "smaQualOn() && !smaNoQuality() ? \"No new quality setup right now", "st_stats", "reached +3% within a week", '"Supertrend or 10 sessions"'):
+        assert needle in html, needle
