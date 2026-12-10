@@ -21,14 +21,15 @@ from signals.weekly_zone_backtest import weekly_bars
 
 COST_PCT = 0.10
 STOP_BUFFER = 0.001
+SHORT_WICK = 1 / 3                   # the short crossover needs an upper wick (a stick above the body) of at least this share of the candle's whole range
 GATE_BREADTH = 70.0                 # the market gate of the weekly list (and of CIP / the trendline setup): they earn their edge when at least this % of stocks are above their own average
 CROSS_GATE_BREADTH = 80.0           # the daily crossover's gate: breadth at least this % ...
 CROSS_GATE_VOL = 19.4               # ... OR the equal-weight market's 20-day realised volatility above this % a year (its 2021-23 top quartile) ...
 CROSS_LIQ = 0.40                    # ... AND the stock is in the LESS traded 40% of the universe (its mid- and small-cap side: 60-session median turnover rank 0.4 or lower, 1 = the most traded)
 SECTOR_MIN_STOCKS = 3
 TF = {
-    "D": dict(n=21, min_risk=0.3, max_risk=15.0, stop_atr=0.0, vol_default=0.0, hold=250, name="moving average"),     # stop_atr: extra ATRs under a long's stop (0 = the candle's low; 1.0 was better in the research)
-    "W": dict(n=30, min_risk=0.5, max_risk=25.0, vol_default=1.2, hold=500, name="moving average"),
+    "D": dict(n=21, min_risk=0.3, max_risk=15.0, stop_atr=0.0, vol_default=0.0, hold=250, short_wick=SHORT_WICK, name="moving average"),     # stop_atr: extra ATRs under a long's stop (0 = the candle's low; 1.0 was better in the research)
+    "W": dict(n=30, min_risk=0.5, max_risk=25.0, vol_default=1.2, hold=500, short_wick=SHORT_WICK, name="moving average"),
 }
 SIDES = ("long", "short")
 # The daily SUPPORT (pullback) list, kept next to the crossover at your request: a green candle that takes support on a clearly rising 21-day average in an up-trend, with a target.
@@ -124,6 +125,12 @@ def _atr14(H: np.ndarray, L: np.ndarray, C: np.ndarray) -> np.ndarray:
     return pd.Series(tr).rolling(14).mean().to_numpy()
 
 
+def _upper_wick(o: float, h: float, l: float, c: float, frac: float) -> bool:
+    """The candle has an upper wick - a stick above its body, the high well over the open and the close - of at least `frac` of its whole range (high - low)."""
+    rng = h - l
+    return frac <= 0 or (rng > 0 and (h - max(o, c)) >= frac * rng)
+
+
 def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str = "long") -> list[dict]:
     """Every crossover in the stock's history (see the module docstring): the signal candle's index `i` in daily bars, its `date`, the trigger price `entry` (above its high for a long, below
     its low for a short), the `stop`, no target, the volume ratio `vr` (the candle's volume against the 20 sessions / weeks before it), the average's slope `slope` (% over 10 sessions / 8 weeks)
@@ -150,7 +157,7 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
                     continue
                 entry, stop = float(H[t]), float(L[t] * (1 - STOP_BUFFER) - cfg["stop_atr"] * atr[t])
             else:
-                if not (C[t] < O[t] and C[t] < sma[t] and C[t - 1] >= sma[t - 1]):
+                if not (C[t] < O[t] and C[t] < sma[t] and C[t - 1] >= sma[t - 1] and _upper_wick(O[t], H[t], L[t], C[t], cfg["short_wick"])):
                     continue
                 entry, stop = float(L[t]), float(H[t] * (1 + STOP_BUFFER))
             if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:
@@ -173,7 +180,7 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
                 continue
             entry, stop = float(wH[w]), float(min(wL[w], wL[w - 1]) * (1 - STOP_BUFFER))                  # the lower of this candle's low and the previous week's low
         else:
-            if not (wC[w] < wO[w] and wC[w] < wsma[w] and wC[w - 1] >= wsma[w - 1] and wsma[w] < wsma[w - 4]):          # the mirror: the average must be falling
+            if not (wC[w] < wO[w] and wC[w] < wsma[w] and wC[w - 1] >= wsma[w - 1] and wsma[w] < wsma[w - 4] and _upper_wick(wO[w], wH[w], wL[w], wC[w], cfg["short_wick"])):          # the mirror: the average must be falling
                 continue
             entry, stop = float(wL[w]), float(max(wH[w], wH[w - 1]) * (1 + STOP_BUFFER))                  # the higher of this candle's high and the previous week's high
         if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:

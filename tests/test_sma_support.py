@@ -94,7 +94,8 @@ def _short_world(n=330, t=300, after=None):
     for k in range(t + 1, n):
         c[k] = c[k - 1] * 0.996
     o, h, l = list(np.r_[c[0], c[:-1]]), [x * 1.003 for x in c], [x * 0.997 for x in c]
-    o[t], h[t], l[t] = c[t - 1], c[t - 1] * 1.01, c[t] * 0.995
+    o[t], l[t] = c[t] * 1.03, c[t] * 0.995                                     # gaps down and closes 3% under the open
+    h[t] = o[t] + 0.6 * (o[t] - l[t])                                          # a stick above the body: the upper wick is 37% of the candle's range
     for j, (oo, hh, ll, cc) in enumerate(after or []):
         o[t + 1 + j], h[t + 1 + j], l[t + 1 + j], c[t + 1 + j] = oo, hh, ll, cc
     return _frame(c, o, h, l), t
@@ -126,9 +127,9 @@ def test_the_short_order_mechanics_are_the_mirror_and_the_cover_needs_a_green_cl
     assert r["reason"] == "stop" and r["exit_i"] == t3 + 2 and r["exit"] >= sig["stop"] - 1e-9
     sma_ = df["close"].rolling(21).mean().to_numpy()
     base = [(px * 0.998, px * 1.001, px * 0.99, px * 0.995)]                                       # day 1: the order fills
-    gc = sma_[t + 2] * 1.03                                                                        # day 2: a green candle that closes well over the average (its high is the cover level)
-    green = (px * 0.97, gc * 1.005, px * 0.97, gc)
-    hi = gc * 1.005
+    gc = sma_[t + 2] * 1.003                                                                       # day 2: a green candle that closes just over the average (its high is the cover level, under the stop)
+    green = (px * 0.97, gc * 1.001, px * 0.97, gc)
+    hi = gc * 1.001
     cov, tc = _short_world(after=base + [green, (gc * 0.999, hi * 1.02, gc * 0.99, gc * 1.01)])    # day 3 trades over its high
     r2 = ss.outcome(cov, [x for x in ss.signals(cov, "D", None, "short") if x["i"] == tc][0])
     assert r2["reason"] == "trail" and r2["exit_i"] == tc + 3 and abs(r2["exit"] - hi) < 1e-9
@@ -193,7 +194,7 @@ def _weekly_world(side="long", climb=70, after=6, exit_=True, flat_after=2):
     closes = [b[3] for b in bars]
     sma0 = np.mean(closes[-29:])
     c = sma0 * (1.03 if s > 0 else 0.97)                                          # the signal week: closes back over (under) the average
-    add(p * (0.97 if s > 0 else 1.03), c, h=c * 1.004, l=c * 0.99) if s > 0 else add(p * 1.03, c, h=c * 1.01, l=c * 0.996)
+    add(p * (0.97 if s > 0 else 1.03), c, h=c * 1.004, l=c * 0.99) if s > 0 else add(p * 1.03, c, h=p * 1.03 * 1.06, l=c * 0.996)       # the short week has an upper wick of about half its range
     p = c
     sig_week = len(bars) - 1
     for _ in range(after):
@@ -582,7 +583,7 @@ def test_todays_setups_are_in_two_groups_and_the_volume_filter_only_applies_to_t
 
 def test_the_support_list_columns_and_the_backtest_codes_are_on_the_page():
     html = _page()
-    for needle in ("var hasT = state.smaTf === \"S\";", '{ D: 0, W: 1, S: 2, WS: 3 }[state.smaTf]', '<option value="target">Target hit</option>', 'var SMA_NAMES = { D: "Swing crossover", S: "Swing support", W: "Weekly crossover", WS: "Weekly support" };',
+    for needle in ("var hasT = smaTfOf() === \"S\";", '{ D: 0, W: 1, S: 2, WS: 3 }[smaTfOf()]', '<option value="target">Target hit</option>', 'var SMA_NAMES = { D: "Swing crossover", S: "Swing support", W: "Weekly crossover", WS: "Weekly support", DX: "Swing crossover (short)", WX: "Weekly crossover (short)" };',
                    'id="smaTgtH"', "Sold at the open after a weekly close under the average", "Market gate - CIP, trendline and positional setups", 'id="tdMkt"'):
         assert needle in html, needle
     for gone in ("Bearish resistance", "Bullish support", "Bearish support"):
@@ -632,3 +633,43 @@ def test_sector_support_is_a_filter_and_a_column_in_both_views_and_off_by_defaul
     out = ss.build({"A": df, "B": df, "C": df}, sectors, set(), datetime(2025, 3, 3))
     rows = [r for r in out["rows"] if r["tf"] == "D"]
     assert rows and all("sector_ok" in r and "sector_known" in r and r["sector"] == "Up" and r["sector_known"] is True for r in rows)       # three stocks make a sector
+
+
+# ---------------------------------------------------------------- the short crossovers (daily and weekly): a RED candle that closes under the average and has an upper wick
+def test_the_short_crossover_needs_an_upper_wick_of_a_third_of_the_candle_daily_and_weekly():
+    assert ss.SHORT_WICK == 1 / 3 and ss.TF["D"]["short_wick"] == ss.TF["W"]["short_wick"] == 1 / 3
+    assert ss._upper_wick(10, 12, 8, 9, 1 / 3) and not ss._upper_wick(10, 10.2, 8, 9, 1 / 3) and not ss._upper_wick(10, 10, 10, 10, 1 / 3) and ss._upper_wick(10, 10, 8, 9, 0)
+    df, t = _short_world()
+    o, h, l, c = (float(df[k].iloc[t]) for k in ("open", "high", "low", "close"))
+    assert (h - max(o, c)) / (h - l) >= 1 / 3 and c < o
+    assert [x["i"] for x in ss.signals(df, "D", None, "short") if x["i"] == t] == [t]
+    bare = df.copy()
+    bare.iloc[t, bare.columns.get_loc("high")] = max(o, c) * 1.001                                      # the same red close with no stick above the body
+    assert not [x for x in ss.signals(bare, "D", None, "short") if x["i"] == t]
+    long_ok = [x for x in ss.signals(bare, "D", None, "long") if x["i"] == t]
+    assert not long_ok                                                                                  # (a red candle is no long signal either way)
+    wdf, w, _ = _weekly_world("short")
+    wk, sigs = _wk_signal(wdf, "short", w)
+    r = wk.iloc[w]
+    assert sigs and (r["high"] - max(r["open"], r["close"])) / (r["high"] - r["low"]) >= 1 / 3
+    flat = wdf.copy()
+    days = pd.DatetimeIndex(flat.index)
+    in_week = (days > wk.index[w] - pd.Timedelta(days=7)) & (days <= wk.index[w])
+    flat.loc[in_week, "high"] = np.maximum(flat.loc[in_week, "open"], flat.loc[in_week, "close"]) * 1.001      # no stick that week
+    assert not [x for x in ss.signals(flat, "W", None, "short") if x["date"] == wk.index[w]]
+
+
+def test_the_page_has_the_two_short_strategies_with_a_falling_average_and_no_quality_tag():
+    html = _page()
+    sel = html.split('id="smaTf"')[1].split("</select>")[0]
+    assert '<option value="DX">Swing crossover (short, F&amp;O)</option>' in sel and '<option value="WX">Weekly crossover (short, F&amp;O)</option>' in sel
+    for needle in ('var SMA_STRAT = { D: { tf: "D", side: "long" }', 'DX: { tf: "D", side: "short" }, WX: { tf: "W", side: "short" }', "function smaTfOf()", "function smaShort()",
+                   'r.tf === smaTfOf() && (r.side || "long") === (smaShort() ? "short" : "long")', "(!smaQualOn() || smaShort() || r.quality)", "(!smaQualOn() || smaShort() || r[C.q] === 1)",
+                   "var side = smaShort() ? 1 : 0,", '$("smaQual").disabled = smaShort();', '$("smaSlope").options[1].textContent = smaShort() ? "Falling" : "Rising";',
+                   '"Sell below the low "', '"Cover over "', "if (v !== null && v !== undefined && smaShort()) v = -v;"):
+        assert needle in html, needle
+    from datetime import datetime
+    df, t = _short_world(n=301, t=300)
+    out = ss.build({"A": df, "B": df}, {}, {"A"}, datetime(2025, 3, 3))
+    sh = [r for r in out["rows"] if r["tf"] == "D" and r["side"] == "short"]
+    assert [r["symbol"] for r in sh] == ["A"] and sh[0]["quality"] is False and sh[0]["slope"] < 0 and sh[0]["status"] == "waiting"                    # F&O only, never tagged, a falling average
