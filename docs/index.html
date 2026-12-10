@@ -1894,7 +1894,7 @@
     ["smaTf", "smaVol", "smaVolH", "smaSlope", "smaSec", "smaSort", "smaYear", "smaResult", "smaShow", "smaHSort"].forEach(function (k) { if ($(k)) $(k).value = state[k]; });
     $("smaQual").checked = !!state.smaQual && !smaShort(); $("smaQual").disabled = smaShort(); $("smaQualLbl").title = smaShort() ? "The short lists have no quality tag: they lost money in every market condition tested" : "A strong market (restless or broad for the swing lists, broad for the weekly lists) and a stock on the mid- or small-cap side (among the less traded)";
     $("smaFo").checked = state.smaFo || smaShort(); $("smaFo").disabled = smaShort();
-    $("smaSlope").options[1].textContent = smaShort() ? "Falling" : "Rising";
+    ["Any", smaShort() ? "Falling" : "Rising"].concat([1, 2, 3, 5, 10].map(function (v) { return smaShort() ? "-" + v + "% or steeper" : "at least " + v + "%"; })).forEach(function (t, k) { $("smaSlope").options[k].textContent = t; });   // a short reads the steepness as a fall: -1%, -2% ...
     if (histView) { renderSmaHist(); return; }
     var body = $("smaRows"); body.textContent = ""; smaCtl = []; smaCur = -1;
     var d = state.sma, daily = smaDaily();
@@ -1921,8 +1921,8 @@
         tr.appendChild(el("td", { title: r.target_kind === "3R" ? "3R: no resistance closer than 1.5R" : "The next weekly resistance (at least 1.5R away, capped at 4R)" }, paPx(r.target) + (r.target_kind === "3R" ? " (3R)" : " (res.)")));
         tr.appendChild(el("td", { "class": "down" }, "-" + r.risk_pct.toFixed(1) + "%")); tr.appendChild(el("td", { "class": "up" }, "+" + r.reward_pct.toFixed(1) + "%")); tr.appendChild(cell(r.rr.toFixed(1) + " : 1"));
       } else {
-        var support = r.tf === "WS";
-        tr.appendChild(el("td", { title: support ? "No target: held while the weekly close stays above the average; sold at the next Monday's open after the first weekly close under it (or at the stop)" : "No target: held until a " + (r.side === "short" ? "green " : "red ") + (daily ? "candle closes " : "weekly candle closes ") + (r.side === "short" ? "over" : "under") + " the average and the next " + (daily ? "session" : "week") + " trades " + (r.side === "short" ? "over" : "under") + " that candle's " + (r.side === "short" ? "high" : "low") + " (or the stop)" }, r.exit_watch ? (r.side === "short" ? "Cover over " : "Out under ") + paPx(r.exit_watch) : "Trail"));
+        var support = r.tf === "WS", timed = r.side === "short" && r.tf === "D";               // the daily short is covered at the close of its 10th session
+        tr.appendChild(el("td", { title: timed ? "No target: covered at the close of the 10th session after the entry (or at the stop, above the candle's high)" : support ? "No target: held while the weekly close stays above the average; sold at the next Monday's open after the first weekly close under it (or at the stop)" : "No target: held until a " + (r.side === "short" ? "green " : "red ") + (daily ? "candle closes " : "weekly candle closes ") + (r.side === "short" ? "over" : "under") + " the average and the next " + (daily ? "session" : "week") + " trades " + (r.side === "short" ? "over" : "under") + " that candle's " + (r.side === "short" ? "high" : "low") + " (or the stop)" }, r.exit_watch ? (r.side === "short" ? "Cover over " : "Out under ") + paPx(r.exit_watch) : timed ? "10 sessions" : "Trail"));
         tr.appendChild(el("td", { "class": "down" }, "-" + r.risk_pct.toFixed(1) + "%"));
       }
       tr.appendChild(cell(r.slope === null || r.slope === undefined ? "-" : (r.slope > 0 ? "+" : "") + r.slope.toFixed(1) + "%", r.slope === null || r.slope === undefined));

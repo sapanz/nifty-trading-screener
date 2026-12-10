@@ -21,6 +21,7 @@ from signals.weekly_zone_backtest import weekly_bars
 
 COST_PCT = 0.10
 STOP_BUFFER = 0.001
+SHORT_HOLD = 10                      # the daily short is covered at the close of its 10th session (the research: a fast exit loses far less than waiting for a green close over the average)
 SHORT_WICK = 1 / 3                   # the short crossover needs an upper wick (a stick above the body) of at least this share of the candle's whole range
 GATE_BREADTH = 70.0                 # the market gate of the weekly list (and of CIP / the trendline setup): they earn their edge when at least this % of stocks are above their own average
 CROSS_GATE_BREADTH = 80.0           # the daily crossover's gate: breadth at least this % ...
@@ -28,7 +29,7 @@ CROSS_GATE_VOL = 19.4               # ... OR the equal-weight market's 20-day re
 CROSS_LIQ = 0.40                    # ... AND the stock is in the LESS traded 40% of the universe (its mid- and small-cap side: 60-session median turnover rank 0.4 or lower, 1 = the most traded)
 SECTOR_MIN_STOCKS = 3
 TF = {
-    "D": dict(n=21, min_risk=0.3, max_risk=15.0, stop_atr=0.0, vol_default=0.0, hold=250, short_wick=SHORT_WICK, name="moving average"),     # stop_atr: extra ATRs under a long's stop (0 = the candle's low; 1.0 was better in the research)
+    "D": dict(n=21, min_risk=0.3, max_risk=15.0, stop_atr=0.0, vol_default=0.0, hold=250, short_wick=SHORT_WICK, short_hold=SHORT_HOLD, name="moving average"),     # stop_atr: extra ATRs under a long's stop (0 = the candle's low; 1.0 was better in the research)
     "W": dict(n=30, min_risk=0.5, max_risk=25.0, vol_default=1.2, hold=500, short_wick=SHORT_WICK, name="moving average"),
 }
 SIDES = ("long", "short")
@@ -149,6 +150,7 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
     out = []
     if tf == "D":
         sma, atr = pd.Series(C).rolling(cfg["n"]).mean().to_numpy(), _atr14(H, L, C)
+        sma50, sma200 = pd.Series(C).rolling(50).mean().to_numpy(), pd.Series(C).rolling(200).mean().to_numpy()
         for t in range(60, len(C)):
             if np.isnan(sma[t - 1]) or np.isnan(sma[t - 10]) or np.isnan(atr[t]):
                 continue
@@ -157,14 +159,15 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
                     continue
                 entry, stop = float(H[t]), float(L[t] * (1 - STOP_BUFFER) - cfg["stop_atr"] * atr[t])
             else:
-                if not (C[t] < O[t] and C[t] < sma[t] and C[t - 1] >= sma[t - 1] and _upper_wick(O[t], H[t], L[t], C[t], cfg["short_wick"])):
+                if not (C[t] < O[t] and C[t] < sma[t] and C[t - 1] >= sma[t - 1] and _upper_wick(O[t], H[t], L[t], C[t], cfg["short_wick"])
+                        and sma[t] < sma50[t] and C[t] < sma50[t] and C[t] < sma200[t] and sma50[t] < sma50[t - 10]):                  # only a stock already in a down-trend
                     continue
                 entry, stop = float(L[t]), float(H[t] * (1 + STOP_BUFFER))
             if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:
                 continue
             base = V[t - 20:t].mean() if t >= 20 else np.nan
             out.append({"tf": "D", "side": side, "i": t, "date": dates[t], "sma": float(sma[t]), "slope": float((sma[t] / sma[t - 10] - 1) * 100), "entry": entry, "stop": stop, "target": None,
-                        "target_kind": "trail", "risk_pct": abs(entry - stop) / entry * 100, "reward_pct": None, "rr": None, "vr": float(V[t] / base) if base and base > 0 else None,
+                        "target_kind": "trail" if long else "time", "risk_pct": abs(entry - stop) / entry * 100, "reward_pct": None, "rr": None, "vr": float(V[t] / base) if base and base > 0 else None,
                         "sector_ok": _asof(sector_flag, dates[t])})
         return out
     wk = weekly_bars(df.set_axis(dates))
@@ -352,7 +355,9 @@ def outcome(df: pd.DataFrame, sig: dict) -> dict | None:
     entry = max(O[e], sig["entry"]) if long else min(O[e], sig["entry"])
     stop = sig["stop"]
     level, armed = None, -1
-    last = min(n, e + cfg["hold"]) - 1
+    time_exit = not long and sig["tf"] == "D"                                                               # the daily short has no exit signal: covered at the close of its 10th session
+    hold = cfg["short_hold"] if time_exit else cfg["hold"]
+    last = min(n, e + hold) - 1
     for k in range(e, last + 1):
         p = per[k]
         if level is not None and p > armed:
@@ -366,11 +371,11 @@ def outcome(df: pd.DataFrame, sig: dict) -> dict | None:
             return {"entry_i": e, "entry": float(entry), "exit_i": k, "exit": float(O[k]), "reason": "stop"}
         if (L[k] <= stop) if long else (H[k] >= stop):
             return {"entry_i": e, "entry": float(entry), "exit_i": k, "exit": float(stop), "reason": "stop"}
-        if p < len(pC) and complete(k) and not np.isnan(psma[p]):
+        if not time_exit and p < len(pC) and complete(k) and not np.isnan(psma[p]):
             wrong = (pC[p] < pO[p] and pC[p] < psma[p]) if long else (pC[p] > pO[p] and pC[p] > psma[p])
             if wrong:
                 level, armed = float(pL[p] if long else pH[p]), p
-    return {"entry_i": e, "entry": float(entry), "exit_i": last, "exit": float(C[last]), "reason": "time" if e + cfg["hold"] <= n else "open",
+    return {"entry_i": e, "entry": float(entry), "exit_i": last, "exit": float(C[last]), "reason": "time" if e + hold <= n else "open",
             "watch": level if level is not None and last == n - 1 and armed == per[n - 1] else None}
 
 
@@ -587,5 +592,8 @@ def reason(r: dict, cfg: dict) -> str:
         return (f"green {tf} candle closed above the {'rising ' if weekly else ''}{cfg['name']} ({r['sma']:,.1f}) after a close under it; buy above its high {r['entry']:,.1f}, {stop}; no target - hold until a red {cand} "
                 f"closes under the average and the next {unit} trades under that candle's low{vol}")
     stop = f"stop {r['stop']:,.1f} over the higher of its high and the previous week's high" if weekly else f"stop {r['stop']:,.1f} at its high"
+    if not weekly:
+        return (f"red daily candle with an upper wick closed under the {cfg['name']} ({r['sma']:,.1f}) after a close over it, in a down-trend (the average under its 50-day average, the close under the 50-day and the 200-day, "
+                f"the 50-day falling); sell below its low {r['entry']:,.1f}, {stop}; no target - cover at the close of the {cfg['short_hold']}th session (or at the stop){vol}")
     return (f"red {tf} candle closed under the {'falling ' if weekly else ''}{cfg['name']} ({r['sma']:,.1f}) after a close over it; sell below its low {r['entry']:,.1f}, {stop}; no target - hold until a green {cand} "
             f"closes over the average and the next {unit} trades over that candle's high{vol}")

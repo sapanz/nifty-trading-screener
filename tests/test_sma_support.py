@@ -109,34 +109,43 @@ def test_a_red_close_under_the_average_after_a_close_over_it_is_a_short_signal_b
     assert len(sig) == 1
     s = sig[0]
     assert s["side"] == "short" and abs(s["entry"] - df["low"].iloc[t]) < 1e-9 and abs(s["stop"] - df["high"].iloc[t] * 1.001) < 1e-9 and s["stop"] > s["entry"]
-    assert s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None
+    assert s["target"] is None and s["target_kind"] == "time" and s["rr"] is None
     assert not [x for x in ss.signals(df, "D", None, "long") if x["i"] == t]                       # a red candle is no long signal
     assert not [x for x in ss.signals(df, "D", None, "short") if x["i"] == t + 1]                  # the next candle is already under the average
 
 
-def test_the_short_order_mechanics_are_the_mirror_and_the_cover_needs_a_green_close_over_the_average_then_the_next_session_over_its_high():
+def test_the_daily_short_order_is_a_sell_stop_for_the_next_session_with_the_stop_over_the_high_and_is_covered_at_the_close_of_the_10th_session():
     df, t = _short_world()
     sig = [x for x in ss.signals(df, "D", None, "short") if x["i"] == t][0]
     px = sig["entry"]
+    assert sig["target_kind"] == "time" and ss.SHORT_HOLD == 10 == ss.TF["D"]["short_hold"]
     tr = ss.outcome(df, sig)
-    assert tr and tr["entry_i"] == t + 1 and tr["entry"] <= sig["entry"]
-    never, t2 = _short_world(after=[(px * 1.002, px * 1.004, px * 1.001, px * 1.003)])             # the next session never trades under the low
+    assert tr and tr["entry_i"] == t + 1 and tr["entry"] <= sig["entry"] and tr["reason"] == "time" and tr["exit_i"] == t + 1 + 9 and abs(tr["exit"] - df["close"].iloc[t + 10]) < 1e-9
+    pct, r = ss.pct_and_r(tr, sig)
+    assert abs(pct - (-(tr["exit"] / tr["entry"] - 1) * 100 - 0.10)) < 1e-9
+    never, t2 = _short_world(after=[(px * 1.002, px * 1.004, px * 1.001, px * 1.003)])                    # the next session never trades under the low
     assert ss.outcome(never, [x for x in ss.signals(never, "D", None, "short") if x["i"] == t2][0]) is None
     stopped, t3 = _short_world(after=[(px * 0.998, px * 1.001, px * 0.99, px * 0.995), (px * 1.0, sig["stop"] * 1.02, px * 0.99, px * 1.03)])      # over the stop on day 2
-    r = ss.outcome(stopped, [x for x in ss.signals(stopped, "D", None, "short") if x["i"] == t3][0])
-    assert r["reason"] == "stop" and r["exit_i"] == t3 + 2 and r["exit"] >= sig["stop"] - 1e-9
-    sma_ = df["close"].rolling(21).mean().to_numpy()
-    base = [(px * 0.998, px * 1.001, px * 0.99, px * 0.995)]                                       # day 1: the order fills
-    gc = sma_[t + 2] * 1.003                                                                       # day 2: a green candle that closes just over the average (its high is the cover level, under the stop)
-    green = (px * 0.97, gc * 1.001, px * 0.97, gc)
-    hi = gc * 1.001
-    cov, tc = _short_world(after=base + [green, (gc * 0.999, hi * 1.02, gc * 0.99, gc * 1.01)])    # day 3 trades over its high
-    r2 = ss.outcome(cov, [x for x in ss.signals(cov, "D", None, "short") if x["i"] == tc][0])
-    assert r2["reason"] == "trail" and r2["exit_i"] == tc + 3 and abs(r2["exit"] - hi) < 1e-9
-    pct, rr = ss.pct_and_r(r2, sig)
-    assert abs(pct - (-(r2["exit"] / r2["entry"] - 1) * 100 - 0.10)) < 1e-9
-    held, th = _short_world(after=base + [green, (gc * 0.999, hi * 0.99, gc * 0.98, gc * 0.99)])   # day 3 stays under it: forgotten
-    assert ss.outcome(held, [x for x in ss.signals(held, "D", None, "short") if x["i"] == th][0])["reason"] == "open"
+    r2 = ss.outcome(stopped, [x for x in ss.signals(stopped, "D", None, "short") if x["i"] == t3][0])
+    assert r2["reason"] == "stop" and r2["exit_i"] == t3 + 2 and r2["exit"] >= sig["stop"] - 1e-9
+    green, tg = _short_world(after=[(px * 0.998, px * 1.001, px * 0.99, px * 0.995), (px * 0.97, px * 1.03, px * 0.97, px * 1.02), (px * 1.0, px * 1.03, px * 0.99, px * 0.98)])   # a green close over the average is no exit signal any more
+    assert ss.outcome(green, [x for x in ss.signals(green, "D", None, "short") if x["i"] == tg][0])["reason"] != "trail"
+    young, ty = _short_world(n=306, t=300)                                                              # only 5 sessions after the entry: still held
+    assert ss.outcome(young, [x for x in ss.signals(young, "D", None, "short") if x["i"] == ty][0])["reason"] == "open"
+
+
+def test_the_daily_short_needs_a_stock_that_is_already_in_a_downtrend():
+    df, t = _short_world()
+    assert [x for x in ss.signals(df, "D", None, "short") if x["i"] == t]
+    c = df["close"].to_numpy()
+    sma50, sma200 = pd.Series(c).rolling(50).mean().to_numpy(), pd.Series(c).rolling(200).mean().to_numpy()
+    sma21 = pd.Series(c).rolling(21).mean().to_numpy()
+    assert sma21[t] < sma50[t] and c[t] < sma50[t] and c[t] < sma200[t] and sma50[t] < sma50[t - 10]       # the world satisfies every part of the rule
+    up = df.copy()
+    for col in ("open", "high", "low", "close"):                                                          # the same last 60 sessions on top of a long rise: not a downtrend (close over the 200-day)
+        v = up[col].to_numpy().copy(); v[:t - 60] = v[:t - 60] * 0.2; up[col] = v
+    assert not [x for x in ss.signals(up, "D", None, "short") if x["i"] == t]
+    assert "down-trend" in ss.reason({**[x for x in ss.signals(df, "D", None, "short") if x["i"] == t][0], "side": "short", "tf": "D"}, ss.TF["D"]) and "10th session" in ss.reason({**[x for x in ss.signals(df, "D", None, "short") if x["i"] == t][0], "side": "short", "tf": "D"}, ss.TF["D"])
 
 
 def test_build_has_shorts_for_f_and_o_stocks_only_and_they_are_never_quality_setups():
@@ -145,8 +154,8 @@ def test_build_has_shorts_for_f_and_o_stocks_only_and_they_are_never_quality_set
     out = ss.build({"A": df, "B": df, "C": df}, {"A": "Down", "B": "Down", "C": "Down"}, {"A"}, datetime(2025, 3, 3))
     json.dumps(out)
     shorts = [r for r in out["rows"] if r["side"] == "short" and r["tf"] == "D"]
-    assert {r["symbol"] for r in shorts} == {"A"} and all(r["status"] == "waiting" and r["stop"] > r["entry"] and r["target"] is None and r["trail"] is True and r["quality"] is False for r in shorts)
-    assert "red daily candle closed under" in shorts[0]["reason"] and "sell below its low" in shorts[0]["reason"] and "a green candle closes over the average" in shorts[0]["reason"]
+    assert {r["symbol"] for r in shorts} == {"A"} and all(r["status"] == "waiting" and r["stop"] > r["entry"] and r["target"] is None and r["trail"] is False and r["target_kind"] == "time" and r["quality"] is False for r in shorts)
+    assert "red daily candle with an upper wick closed under" in shorts[0]["reason"] and "sell below its low" in shorts[0]["reason"] and "cover at the close of the 10th session" in shorts[0]["reason"]
 
 
 def test_the_page_has_the_sma_backtest_view():
@@ -665,7 +674,7 @@ def test_the_page_has_the_two_short_strategies_with_a_falling_average_and_no_qua
     assert '<option value="DX">Swing crossover (short, F&amp;O)</option>' in sel and '<option value="WX">Weekly crossover (short, F&amp;O)</option>' in sel
     for needle in ('var SMA_STRAT = { D: { tf: "D", side: "long" }', 'DX: { tf: "D", side: "short" }, WX: { tf: "W", side: "short" }', "function smaTfOf()", "function smaShort()",
                    'r.tf === smaTfOf() && (r.side || "long") === (smaShort() ? "short" : "long")', "(!smaQualOn() || smaShort() || r.quality)", "(!smaQualOn() || smaShort() || r[C.q] === 1)",
-                   "var side = smaShort() ? 1 : 0,", '$("smaQual").disabled = smaShort();', '$("smaSlope").options[1].textContent = smaShort() ? "Falling" : "Rising";',
+                   "var side = smaShort() ? 1 : 0,", '$("smaQual").disabled = smaShort();', '["Any", smaShort() ? "Falling" : "Rising"]', '"-" + v + "% or steeper"', 'timed = r.side === "short" && r.tf === "D"', '"10 sessions"',
                    '"Sell below the low "', '"Cover over "', "if (v !== null && v !== undefined && smaShort()) v = -v;"):
         assert needle in html, needle
     from datetime import datetime
