@@ -286,6 +286,7 @@
       <label title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector support <select id="smaSec" aria-label="Whether the sector supports the setup"><option value="any">Any</option><option value="yes">Required</option></select></label>
       <label>Steepest average <select id="smaSlope" aria-label="Smallest rise of the average"><option value="any">Any</option><option value="0">Rising</option><option value="1">at least 1%</option><option value="2">at least 2%</option><option value="3">at least 3%</option><option value="5">at least 5%</option><option value="10">at least 10%</option></select></label>
       <label><input type="checkbox" id="smaFo"> F&amp;O stocks only</label>
+      <div class="mode" role="group" aria-label="Filters"><button type="button" id="smaReset" title="Back to the default filters: quality setups only, every other filter off">Reset filters</button></div>
       <label class="smaHist" hidden>Year <select id="smaYear" aria-label="Year of the signal"><option value="all">All</option></select></label>
       <label class="smaHist" hidden>Result <select id="smaResult" aria-label="How the trade ended"><option value="all">All</option><option value="target">Target hit</option><option value="stop">Stopped</option><option value="time">Time exit</option><option value="trail">Exit signal (sold)</option><option value="win">Ended in profit</option><option value="loss">Ended in loss</option></select></label>
       <label class="smaHist" hidden>Volume <select id="smaVolH" aria-label="Volume filter for the past trades"><option value="any">Off</option><option value="1">at least 1.0x</option><option value="1.2">at least 1.2x</option><option value="1.5">at least 1.5x</option><option value="2">at least 2x</option></select></label>
@@ -1549,6 +1550,7 @@
 
   /* ---------- the moving average crossover (daily and weekly, long and short): a candle that closes through the average; buy above (sell below) its extreme, stop at the other end, no target.
      The rules and the numbers behind them are signals/sma_support.py and scripts/backtest_sma_support.py; sma_support.json comes from the price action build ---------- */
+  var SMA_DEFAULTS = { smaQual: true, smaVol: "any", smaVolH: "any", smaSlope: "any", smaSec: "any", smaFo: false, smaSort: "new", smaYear: "all", smaResult: "all", smaHSort: "new", smaShow: "100" };      // what "Reset filters" sets
   var SMA_NAMES = { D: "Swing crossover", S: "Swing support", W: "Weekly crossover", WS: "Weekly support", ST: "Momentum screener (Supertrend)", DX: "Swing crossover (short)", WX: "Weekly crossover (short)" };
   var SMA_STRAT = { D: { tf: "D", side: "long" }, S: { tf: "S", side: "long" }, W: { tf: "W", side: "long" }, WS: { tf: "WS", side: "long" }, ST: { tf: "ST", side: "long" }, DX: { tf: "D", side: "short" }, WX: { tf: "W", side: "short" } };   // each strategy: the list (tf) and the side of its rows
   function smaTfOf() { return (SMA_STRAT[state.smaTf] || SMA_STRAT.D).tf; }
@@ -1558,6 +1560,16 @@
   function smaQualOn() { return !!state.smaQual; }                                                // the quality tag: every list carries it
   function smaSlopeMin() { return state.smaSlope === "any" || state.smaSlope === undefined ? null : parseFloat(state.smaSlope); }     // the smallest rise of the average (null = no filter, 0 = rising)
   function smaSlopeOk(v) { var m = smaSlopeMin(); if (v !== null && v !== undefined && smaShort()) v = -v; return m === null || (v !== null && v !== undefined && (m === 0 ? v > 0 : v >= m)); }     // a short wants a FALLING average: the steepness is read the other way round
+  function smaFiltersOn(hist) {                                         // the filters that can hide rows of this strategy right now, in words
+    var f = [];
+    if (smaQualOn() && !smaNoQuality()) f.push("quality setups only");
+    if (smaVolMin(hist ? "smaVolH" : "smaVol")) f.push("volume");
+    if (smaSlopeMin() !== null) f.push("steepness");
+    if (state.smaSec === "yes") f.push("sector support");
+    if (state.smaFo && !smaShort()) f.push("F&O only");
+    if (hist) { if (state.smaYear !== "all") f.push("year " + state.smaYear); if (state.smaResult !== "all") f.push("result"); }
+    return f;
+  }
   function smaVolMin(key) { var v = state[key]; return v === "any" || v === "auto" || v === undefined ? 0 : parseFloat(v); }
   /* Today's setups in two groups: NEW (the stop order is still waiting: the volume filter applies to them) and IN PROGRESS (already triggered: shown whatever their volume). */
   function smaRowsList() {
@@ -1683,7 +1695,7 @@
     if (d === false) { stats.textContent = "The backtest list is built with the Price action build - it is not published yet."; $("smaCount").textContent = ""; return; }
     var rows = smaHistList(), show = parseInt(state.smaShow, 10) || rows.length, shown = rows.slice(0, show);
     $("smaCount").textContent = (bull ? "bullish" : "bearish") + " · " + (daily ? "daily" : "weekly") + " · " + rows.length.toLocaleString("en-IN") + " past trades match · showing " + shown.length + (state.sma && state.sma.mcap_min_cr ? " · market cap above ₹" + state.sma.mcap_min_cr.toLocaleString("en-IN") + " cr" : "");
-    if (!rows.length) { stats.textContent = smaQualOn() && !bull ? "The bearish lists have no quality trades: no market condition made them profitable in the research. Untick \"Quality setups only\" to see all of them." : "No past trade matches these filters."; return; }
+    if (!rows.length) { stats.textContent = smaQualOn() && !bull ? "The bearish lists have no quality trades: no market condition made them profitable in the research. Untick \"Quality setups only\" to see all of them." : "No past trade matches these filters" + (smaFiltersOn(true).length ? " (on: " + smaFiltersOn(true).join(", ") + ")" : "") + " - " + d.rows.filter(function (r) { return r[C.tf] === { D: 0, W: 1, S: 2, WS: 3, ST: 4 }[smaTfOf()] && r[C.side] === (smaShort() ? 1 : 0); }).length.toLocaleString("en-IN") + " trades of " + SMA_NAMES[state.smaTf] + " exist. Press Reset filters to see them."; return; }
     var win = 0, hit = 0, sum = 0, sumR = 0, gw = 0, gl = 0, held = 0;
     rows.forEach(function (r) { var p = r[C.pct]; sum += p; sumR += r[C.r]; if (p > 0) { win++; gw += p; } else gl -= p; if (r[C.out] === 1) hit++; held += (r[C.ext] - r[C.ent]) * 5 / 7; });
     var n = rows.length; stats.textContent = "Result of these " + n.toLocaleString("en-IN") + " trades: " + (smaTfOf() === "S" ? (hit / n * 100).toFixed(0) + "% reached the target, " : "") + (win / n * 100).toFixed(0) + "% ended in profit, average " + (sum / n > 0 ? "+" : "") + (sum / n).toFixed(2) + "% (" + (sumR / n > 0 ? "+" : "") + (sumR / n).toFixed(2) + "R) a trade" + (gl ? ", profit factor " + (gw / gl).toFixed(2) : "") + ", held " + Math.round(held / n) + " sessions on average.";
@@ -1908,7 +1920,7 @@
     var head = function (text) { var t = el("tr", { "class": "smaGrp" }); t.appendChild(el("td", { colspan: colspan, style: "text-align:left;font-weight:700;padding-top:14px" }, text)); body.appendChild(t); };
     if (!d) { $("smaCount").textContent = ""; note("Not built yet - the list arrives with the next Price action build (it needs the long candle history that build downloads)."); return; }
     var lists = smaRowsList(), n = 0;
-    $("smaCount").textContent = SMA_NAMES[state.smaTf] + " · as of the " + shortDate(d.asof) + " close · " + lists.fresh.length + " new · " + lists.prog.length + " in progress" + (state.sma && state.sma.mcap_min_cr ? " · market cap above ₹" + state.sma.mcap_min_cr.toLocaleString("en-IN") + " cr" : "");
+    $("smaCount").textContent = SMA_NAMES[state.smaTf] + " · as of the " + shortDate(d.asof) + " close · " + lists.fresh.length + " new · " + lists.prog.length + " in progress" + (smaFiltersOn(false).length && lists.all > lists.fresh.length + lists.prog.length ? " · " + (lists.all - lists.fresh.length - lists.prog.length) + " more hidden by your filters (" + smaFiltersOn(false).join(", ") + ") - press Reset filters" : "") + (state.sma && state.sma.mcap_min_cr ? " · market cap above ₹" + state.sma.mcap_min_cr.toLocaleString("en-IN") + " cr" : "");
     var row = function (r) {
       var i = n++;
       var tr = el("tr", { "class": "srow", tabindex: "0", role: "button", title: "Show the chart" });
@@ -2966,6 +2978,7 @@
   $("fwStatus").addEventListener("change", function (e) { state.fwStatus = e.target.value; renderForward(); });
   $("ltViewNow").addEventListener("click", function () { state.ltView = "now"; save(); renderLeaderTrades(); });
   $("ltViewHist").addEventListener("click", function () { state.ltView = "hist"; save(); renderLeaderTrades(); });
+  $("smaReset").addEventListener("click", function () { Object.keys(SMA_DEFAULTS).forEach(function (k) { state[k] = SMA_DEFAULTS[k]; }); save(); renderSmaSupport(); });
   $("smaViewLive").addEventListener("click", function () { state.smaView = "live"; save(); renderSmaSupport(); });
   $("smaViewHist").addEventListener("click", function () { state.smaView = "hist"; save(); loadSmaHist(); renderSmaSupport(); });
   $("mVt").addEventListener("change", function (e) { state.mVt = e.target.value; save(); renderMomentum(); });

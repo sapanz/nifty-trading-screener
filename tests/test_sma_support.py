@@ -785,3 +785,11 @@ def test_the_page_has_the_momentum_screener_as_a_strategy_without_a_quality_box_
     for needle in ('ST: "Momentum screener (Supertrend)"', 'ST: { tf: "ST", side: "long" }', '{ D: 0, W: 1, S: 2, WS: 3, ST: 4 }[smaTfOf()]', "function smaNoQuality()", "(!smaQualOn() || smaNoQuality() || r.quality)",
                    "(!smaQualOn() || smaNoQuality() || r[C.q] === 1)", '$("smaQual").disabled = smaNoQuality();', "smaQualOn() && !smaNoQuality() ? \"No new quality setup right now", "st_stats", "reached +3% within a week", '"Supertrend or 10 sessions"'):
         assert needle in html, needle
+
+
+def test_a_reset_button_and_the_hidden_row_hints_explain_an_empty_list_caused_by_saved_filters():
+    html = _page()
+    for needle in ('id="smaReset"', "Reset filters", "var SMA_DEFAULTS = { smaQual: true, smaVol: \"any\", smaVolH: \"any\", smaSlope: \"any\", smaSec: \"any\", smaFo: false, smaSort: \"new\", smaYear: \"all\", smaResult: \"all\", smaHSort: \"new\", smaShow: \"100\" };",
+                   "function smaFiltersOn(hist)", "more hidden by your filters (", "press Reset filters", "trades of \" + SMA_NAMES[state.smaTf] + \" exist. Press Reset filters to see them.",
+                   '$("smaReset").addEventListener("click"'):
+        assert needle in html, needle
