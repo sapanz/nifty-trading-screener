@@ -708,7 +708,7 @@ def test_the_supertrend_is_green_over_its_line_after_a_close_over_the_upper_band
     line, up = ss.supertrend(H, L, C)
     assert up[t] and not up[t - 1] and not up[t - 8:t].any() and line[t] < C[t]                         # the flip: red before, green on the big candle, the line (the lower band) under the close
     assert up[t + 1:].all() and (line[t + 1:] < C[t + 1:]).all()                                         # the climb keeps it green
-    assert ss.ST_PERIOD == 10 and ss.ST_MULT == 2.0 and ss.ST_MOM_MIN == 0.80 and ss.ST_HOLD == 10
+    assert ss.ST_PERIOD == 10 and ss.ST_MULT == 2.0 and ss.ST_MOM_MIN == 0.80 and ss.ST_HOLD == 20
     d2 = _st_world(after=[(C[t] * 1.004, C[t] * 1.01, C[t] * 0.80, C[t] * 0.82)])[0]                     # a close far under the lower band turns it red again
     _, up2 = ss.supertrend(*(d2[k].to_numpy(float) for k in ("high", "low", "close")))
     assert up2[t] and not up2[t + 1]
@@ -734,11 +734,11 @@ def test_the_screener_signal_needs_the_flip_on_a_green_candle_over_the_average_w
 
 
 def test_the_screener_trade_is_stopped_under_the_candle_low_or_out_after_ten_sessions_or_after_the_supertrend_turns_red():
-    df0, t = _st_world(n=310)
+    df0, t = _st_world(n=330)
     sg = [x for x in ss.signals(df0, "ST", None, "long") if x["i"] == t][0]
     px = sg["entry"]
     tr = ss.outcome(df0, sg)
-    assert tr["entry_i"] == t + 1 and tr["entry"] >= sg["entry"] and tr["reason"] == "time" and tr["exit_i"] == t + 10 and abs(tr["exit"] - df0["close"].iloc[t + 10]) < 1e-9
+    assert tr["entry_i"] == t + 1 and tr["entry"] >= sg["entry"] and tr["reason"] == "time" and tr["exit_i"] == t + 20 and abs(tr["exit"] - df0["close"].iloc[t + 20]) < 1e-9
     never, tn = _st_world(after=[(px * 0.99, px * 0.999, px * 0.98, px * 0.995)])                       # the next session never trades over the high
     assert ss.outcome(never, [x for x in ss.signals(never, "ST", None, "long") if x["i"] == tn][0]) is None
     stopped, ts = _st_world(after=[(px * 1.002, px * 1.01, px * 0.995, px * 1.005), (px * 1.0, px * 1.003, sg["stop"] * 0.98, px * 0.97)])
@@ -767,23 +767,24 @@ def test_build_and_history_carry_the_screener_with_its_stats_no_quality_tag_and_
     out = ss.build(frames, {}, set(frames), datetime(2025, 3, 3))
     json.dumps(out)
     st = [r for r in out["rows"] if r["tf"] == "ST"]
-    assert st and all(r["side"] == "long" and r["status"] == "waiting" and r["target"] is None and r["trail"] is False and r["quality"] is False and r["target_kind"] == "time" and "momentum screener" in r["reason"] for r in st)
-    assert "st_stats" in out and set(out["st_stats"]) == {"n", "reach3_pct", "median_best_pct", "avg_pct", "wins_pct"} and out["st"] == {"period": 10, "mult": 2.0, "mom_min": 0.8, "hold": 10}
+    assert st and all(r["side"] == "long" and r["status"] == "waiting" and r["target"] is None and r["trail"] is False and isinstance(r["quality"], bool) and r["target_kind"] == "time" and "momentum screener" in r["reason"] and "20th session" in r["reason"] for r in st)
+    assert "st_stats" in out and set(out["st_stats"]) == {"n", "reach3_pct", "median_best_pct", "avg_pct", "wins_pct"} and out["st"] == {"period": 10, "mult": 2.0, "mom_min": 0.8, "hold": 20}
     assert not [r for r in out["rows"] if r["tf"] == "ST" and r["side"] == "short"]
     cdf, _ = _st_world(n=330, t=290)
     pw = {"TOP": cdf, **{f"W{i}": _frame(list(100 * (0.985 - 0.002 * i) ** np.arange(330))) for i in range(7)}}
     h = ss.history(pw, {}, set())
     col = {k: i for i, k in enumerate(h["cols"])}
-    assert ss.HIST_TF["ST"] == 4 and all(r[col["q"]] == 0 for r in h["rows"] if r[col["tf"]] == 4)
+    assert ss.HIST_TF["ST"] == 4 and all(r[col["q"]] in (0, 1) for r in h["rows"] if r[col["tf"]] == 4)
     assert ss.st_stats({"A": cdf}, ss.momentum_rank({"A": cdf}))["n"] >= 0
 
 
-def test_the_page_has_the_momentum_screener_as_a_strategy_without_a_quality_box_and_with_its_past_stats():
+def test_the_page_has_the_momentum_screener_as_a_strategy_with_the_quality_box_working_and_its_past_stats():
     html = _page()
     sel = html.split('id="smaTf"')[1].split("</select>")[0]
     assert '<option value="ST">Momentum screener (Supertrend)</option>' in sel
+    assert "function smaNoQuality() { return smaShort(); }" in html and "momentum screener has no quality tag" not in html          # the quality box works for the screener, only the shorts have no tag
     for needle in ('ST: "Momentum screener (Supertrend)"', 'ST: { tf: "ST", side: "long" }', '{ D: 0, W: 1, S: 2, WS: 3, ST: 4 }[smaTfOf()]', "function smaNoQuality()", "(!smaQualOn() || smaNoQuality() || r.quality)",
-                   "(!smaQualOn() || smaNoQuality() || r[C.q] === 1)", '$("smaQual").disabled = smaNoQuality();', "smaQualOn() && !smaNoQuality() ? \"No new quality setup right now", "st_stats", "reached +3% within a week", '"Supertrend or 10 sessions"'):
+                   "(!smaQualOn() || smaNoQuality() || r[C.q] === 1)", '$("smaQual").disabled = smaNoQuality();', "smaQualOn() && !smaNoQuality() ? \"No new quality setup right now", "st_stats", "reached +3% within a week", '"Supertrend or " + stHold + " sessions"'):
         assert needle in html, needle
 
 

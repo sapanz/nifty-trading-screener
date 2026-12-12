@@ -38,12 +38,12 @@ TF["S"] = dict(n=21, slope_bars=10, slope_pct=1.0, short_up=3, near_pct=1.5, bel
 # ... and the weekly SUPPORT list (the 30-week strategy): a green weekly candle on a rising 30-week average, no target, trailing exit.
 TF["WS"] = dict(n=30, slope_bars=8, slope_pct=1.0, short_up=4, near_pct=3.0, below_pct=5.0, min_risk=1.0, max_risk=8.0, vol_default=0.0, close_under_pct=1.0, name="moving average")
 # ... and the MOMENTUM SCREENER (Supertrend, added Dec 2026): a Supertrend that turns from red to green on a green candle that closes over the 21-day average, with the green candle's volume at
-# least that of the recent red candles, in a MOMENTUM stock (the top 20% of the dashboard's momentum rank). Buy above the candle's high, stop under its low, out after 10 sessions or at the next open
+# least that of the recent red candles, in a MOMENTUM stock (the top 20% of the dashboard's momentum rank). Buy above the candle's high, stop under its low, out after 20 sessions or at the next open
 # after the Supertrend turns red again. Settings and exits from the backtest (README, "Momentum screener").
 ST_PERIOD, ST_MULT = 10, 2.0         # the Supertrend: ATR period and multiplier (the faster setting; 10 and 3 had no edge on short holds)
 ST_MOM_MIN = 0.80                    # momentum rank (0-1, the average percentile of the 20- and 60-session returns among the stocks of the build) of at least this: the top 20%
 ST_VOL_BACK = 10                     # the red candles of the last 10 sessions: the flip candle's volume must be at least their average
-ST_HOLD = 10
+ST_HOLD = 20                         # out at the close of the 20th session (the backtest: a 10-session cap held the result at +1.0% a trade, 20 sessions gave +1.9%, no cap +2.4%)
 TF["ST"] = dict(n=21, min_risk=0.3, max_risk=20.0, vol_default=0.0, hold=ST_HOLD, name="moving average")
 SUPPORT = ("S", "WS")                # the two support lists (long only); "D" / "W" are the crossovers
 MIN_RR, DEFAULT_RR, MAX_RR = 1.5, 3.0, 4.0
@@ -269,7 +269,7 @@ def st_signals(df: pd.DataFrame, sector_flag: pd.Series | None = None, mom: pd.S
 
 def _outcome_st(df: pd.DataFrame, sig: dict) -> dict | None:
     """The screener's trade as taken: a stop order above the candle's high on the NEXT session only (filled at the trigger, or at the open on a gap); stop first (a gap through it fills at the open);
-    out at the close of the 10th session, or at the next open after the first close under the Supertrend line (a red phase). `exit_due` marks a trade whose latest close is under the line: it is sold
+    out at the close of the 20th session (`ST_HOLD`), or at the next open after the first close under the Supertrend line (a red phase). `exit_due` marks a trade whose latest close is under the line: it is sold
     at the next open. Still held at the end of the data: reason "open"."""
     O, H, L, C = (df[c].to_numpy(float) for c in ("open", "high", "low", "close"))
     n = len(C)
@@ -293,7 +293,7 @@ def _outcome_st(df: pd.DataFrame, sig: dict) -> dict | None:
 
 def live_st(df: pd.DataFrame, sector_flag: pd.Series | None, mom: pd.Series | None) -> list[dict]:
     """The screener's setups that can still be traded as of the last close: the signal candle is up to 12 sessions old - 'waiting' while it is the last candle (the stop order is for the next
-    session), 'triggered' while the trade is held (not stopped, not past its 10th session, the Supertrend not red at the last close)."""
+    session), 'triggered' while the trade is held (not stopped, not past its 20th session, the Supertrend not red at the last close)."""
     n = len(df)
     out = []
     for sig in st_signals(df, sector_flag, mom):
@@ -632,7 +632,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                         "reward_pct": None if r["reward_pct"] is None else round(r["reward_pct"], 2), "rr": None if r["rr"] is None else round(r["rr"], 2),
                         "breadth": breadth_at(breadth if tf in WEEKLY else breadth_d, r["date"]), "exit_watch": None if r.get("exit_watch") is None else round(r["exit_watch"], 2),
                         "mom": None if r.get("mom") is None else round(r["mom"]),
-                        "quality": bool(side == "long" and tf != "ST" and (crossover_quality(breadth_at(breadth_d, r["date"]), _val(mvol, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])) if tf in ("D", "S")
+                        "quality": bool(side == "long" and (crossover_quality(breadth_at(breadth_d, r["date"]), _val(mvol, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])) if tf in ("D", "S", "ST")
                                                             else weekly_quality(breadth_at(breadth, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])))),
                         "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags,
                         "reason": reason(r, cfg),
@@ -713,7 +713,7 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                                  0 if sig["target"] is None else round(sig["target"], 2), day(dates[tr["exit_i"]]), round(tr["exit"], 2), HIST_OUT.index(tr["reason"]), round(pct, 2), round(r, 2),
                                  round(sig["vr"], 2), int(bool(sig["sector_ok"])),
                                  -1 if breadth_at(breadth if tf in WEEKLY else breadth_d, sig["date"]) is None else int(round(breadth_at(breadth if tf in WEEKLY else breadth_d, sig["date"]))),
-                                 int(side == "long" and tf != "ST" and (crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])) if tf in ("D", "S")
+                                 int(side == "long" and (crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])) if tf in ("D", "S", "ST")
                                                          else weekly_quality(breadth_at(breadth, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])))), round(sig["slope"], 1)])
         if mine:
             symbols.append(symbol)
