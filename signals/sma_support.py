@@ -1,10 +1,10 @@
 """Moving-average crossovers (the Swing tab's "SMA" section): the daily 21-day average and the weekly 30-week average, both sides.
 
 LONG  - a GREEN candle that closes ABOVE the average after a close at or under it (a crossover). Buy above its high on the next session (the next week for the weekly one); the stop is the
-        candle's low (weekly: the lower of its low and the previous week's low); NO target. Held until a RED candle closes under the average and the NEXT session (week) trades under that red
+        candle's low (weekly: the lower of its low and the 30-week average); NO target. Held until a RED candle closes under the average and the NEXT session (week) trades under that red
         candle's low - sold at that low (at the open when it gaps under it). A red close that the next session does not break is forgotten.
 SHORT - the mirror, F&O stocks only (a cash short cannot be carried overnight): a RED candle closes under the average after a close at or over it; sell below its low; the stop is its high
-        (weekly: the higher of its high and the previous week's high); covered when a GREEN candle closes over the average and the next session (week) trades over that green candle's high.
+        (weekly: the higher of its high and the 30-week average); covered when a GREEN candle closes over the average and the next session (week) trades over that green candle's high.
 
 No sector, trend or volume test is part of the rule (volume is recorded and the page can filter on it). Each long setup carries a quality tag (`crossover_quality` daily, `weekly_quality` weekly:
 a strong or restless market and a mid / small-cap stock - README "Edge research"); the shorts never do (they lose in every market condition tested).
@@ -30,7 +30,7 @@ CROSS_LIQ = 0.40                    # ... AND the stock is in the LESS traded 40
 SECTOR_MIN_STOCKS = 3
 TF = {
     "D": dict(n=21, min_risk=0.3, max_risk=15.0, stop_atr=0.0, vol_default=0.0, hold=250, short_wick=SHORT_WICK, short_hold=SHORT_HOLD, name="moving average"),     # stop_atr: extra ATRs under a long's stop (0 = the candle's low; 1.0 was better in the research)
-    "W": dict(n=30, min_risk=0.5, max_risk=25.0, vol_default=1.2, hold=500, short_wick=SHORT_WICK, name="moving average"),
+    "W": dict(n=30, min_risk=0.5, max_risk=25.0, vol_default=1.2, hold=500, short_wick=SHORT_WICK, stop_mode="sma", name="moving average"),
 }
 SIDES = ("long", "short")
 # The daily SUPPORT (pullback) list, kept next to the crossover at your request: a green candle that takes support on a clearly rising 21-day average in an up-trend, with a target.
@@ -134,6 +134,14 @@ def _atr14(H: np.ndarray, L: np.ndarray, C: np.ndarray) -> np.ndarray:
     return pd.Series(tr).rolling(14).mean().to_numpy()
 
 
+def _weekly_stop(wL: np.ndarray, wH: np.ndarray, wsma: np.ndarray, w: int, long: bool, cfg: dict) -> float:
+    """The weekly crossover's stop. `stop_mode` "sma" (Dec 2026, as you described it): the LOWER of the breakout candle's low and the 30-week average (the higher of the candle's high and the
+    average for a short), 0.1% beyond it. "lows" is the earlier rule (the lower of this week's and the previous week's low, the higher of the highs for a short)."""
+    if cfg.get("stop_mode") == "lows":
+        return min(wL[w], wL[w - 1]) * (1 - STOP_BUFFER) if long else max(wH[w], wH[w - 1]) * (1 + STOP_BUFFER)
+    return min(wL[w], wsma[w]) * (1 - STOP_BUFFER) if long else max(wH[w], wsma[w]) * (1 + STOP_BUFFER)
+
+
 def _upper_wick(o: float, h: float, l: float, c: float, frac: float) -> bool:
     """The candle has an upper wick - a stick above its body, the high well over the open and the close - of at least `frac` of its whole range (high - low)."""
     rng = h - l
@@ -191,11 +199,11 @@ def signals(df: pd.DataFrame, tf: str, sector_flag: pd.Series | None, side: str 
         if long:
             if not (wC[w] > wO[w] and wC[w] > wsma[w] and wC[w - 1] <= wsma[w - 1] and wsma[w] > wsma[w - 4]):          # the average must be rising: above where it was 4 weeks ago
                 continue
-            entry, stop = float(wH[w]), float(min(wL[w], wL[w - 1]) * (1 - STOP_BUFFER))                  # the lower of this candle's low and the previous week's low
+            entry, stop = float(wH[w]), float(_weekly_stop(wL, wH, wsma, w, True, cfg))
         else:
             if not (wC[w] < wO[w] and wC[w] < wsma[w] and wC[w - 1] >= wsma[w - 1] and wsma[w] < wsma[w - 4] and _upper_wick(wO[w], wH[w], wL[w], wC[w], cfg["short_wick"])):          # the mirror: the average must be falling
                 continue
-            entry, stop = float(wL[w]), float(max(wH[w], wH[w - 1]) * (1 + STOP_BUFFER))                  # the higher of this candle's high and the previous week's high
+            entry, stop = float(wL[w]), float(_weekly_stop(wL, wH, wsma, w, False, cfg))
         if not cfg["min_risk"] <= abs(entry - stop) / entry * 100 <= cfg["max_risk"]:
             continue
         base = np.nanmean(wV[w - 20:w]) if w >= 20 else np.nan
@@ -741,10 +749,10 @@ def reason(r: dict, cfg: dict) -> str:
     tf, unit, cand = ("weekly", "week", "weekly candle") if weekly else ("daily", "session", "candle")
     vol = "" if r["vr"] is None else f"; volume {r['vr']:.1f}x its {'20-week' if weekly else '20-day'} average"
     if long:
-        stop = f"stop {r['stop']:,.1f} under the lower of its low and the previous week's low" if weekly else f"stop {r['stop']:,.1f} at its low"
+        stop = f"stop {r['stop']:,.1f} under the lower of its low and the average" if weekly else f"stop {r['stop']:,.1f} at its low"
         return (f"green {tf} candle closed above the {'rising ' if weekly else ''}{cfg['name']} ({r['sma']:,.1f}) after a close under it; buy above its high {r['entry']:,.1f}, {stop}; no target - hold until a red {cand} "
                 f"closes under the average and the next {unit} trades under that candle's low{vol}")
-    stop = f"stop {r['stop']:,.1f} over the higher of its high and the previous week's high" if weekly else f"stop {r['stop']:,.1f} at its high"
+    stop = f"stop {r['stop']:,.1f} over the higher of its high and the average" if weekly else f"stop {r['stop']:,.1f} at its high"
     if not weekly:
         return (f"red daily candle with an upper wick closed under the {cfg['name']} ({r['sma']:,.1f}) after a close over it, in a down-trend (the average under its 50-day average, the close under the 50-day and the 200-day, "
                 f"the 50-day falling); sell below its low {r['entry']:,.1f}, {stop}; no target - cover at the close of the {cfg['short_hold']}th session (or at the stop){vol}")

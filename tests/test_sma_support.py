@@ -244,8 +244,8 @@ def test_a_green_weekly_close_over_the_30_week_average_after_a_close_under_it_is
     s = sigs[0]
     wsma = wk["close"].rolling(30).mean().to_numpy()
     assert wk["close"].iloc[w] > wk["open"].iloc[w] and wk["close"].iloc[w] > wsma[w] and wk["close"].iloc[w - 1] <= wsma[w - 1]
-    low_week, low_prev = float(wk["low"].iloc[w]), float(wk["low"].iloc[w - 1])
-    assert abs(s["stop"] - min(low_week, low_prev) * (1 - ss.STOP_BUFFER)) < 1e-9 and abs(s["entry"] - float(wk["high"].iloc[w])) < 1e-9
+    low_week, sma_w = float(wk["low"].iloc[w]), float(wk["close"].rolling(30).mean().iloc[w])
+    assert abs(s["stop"] - min(low_week, sma_w) * (1 - ss.STOP_BUFFER)) < 1e-9 and abs(s["entry"] - float(wk["high"].iloc[w])) < 1e-9          # the lower of the breakout candle's low and the 30-week average
     assert s["tf"] == "W" and s["target"] is None and s["target_kind"] == "trail" and s["rr"] is None and s["reward_pct"] is None and 0.5 <= s["risk_pct"] <= 25.0
     assert not [x for x in ss.signals(df, "W", None, "short") if x["date"] == wk.index[w]]
     assert not [x for x in ss.signals(df, "W", None, "long") if x["date"] == wk.index[w + 1]]      # the next week is already above the average: no second signal
@@ -300,7 +300,7 @@ def test_the_weekly_short_is_the_mirror_with_the_stop_above_the_higher_of_two_hi
     s = sigs[0]
     wsma = wk["close"].rolling(30).mean().to_numpy()
     assert wk["close"].iloc[w] < wk["open"].iloc[w] and wk["close"].iloc[w] < wsma[w] and wk["close"].iloc[w - 1] >= wsma[w - 1]
-    assert abs(s["entry"] - float(wk["low"].iloc[w])) < 1e-9 and abs(s["stop"] - max(float(wk["high"].iloc[w]), float(wk["high"].iloc[w - 1])) * (1 + ss.STOP_BUFFER)) < 1e-9
+    assert abs(s["entry"] - float(wk["low"].iloc[w])) < 1e-9 and abs(s["stop"] - max(float(wk["high"].iloc[w]), float(wk["close"].rolling(30).mean().iloc[w])) * (1 + ss.STOP_BUFFER)) < 1e-9
     assert s["stop"] > s["entry"] and s["target"] is None
     tr = ss.outcome(df, s)
     assert tr["reason"] == "trail" and tr["exit"] >= tr["entry"] * 0.5 and tr["exit_i"] > tr["entry_i"]
@@ -794,3 +794,22 @@ def test_a_reset_button_and_the_hidden_row_hints_explain_an_empty_list_caused_by
                    "function smaFiltersOn(hist)", "more hidden by your filters (", "press Reset filters", "trades of \" + SMA_NAMES[state.smaTf] + \" exist. Press Reset filters to see them.",
                    '$("smaReset").addEventListener("click"'):
         assert needle in html, needle
+
+
+
+def test_the_weekly_crossover_stop_is_the_lower_of_the_breakout_candle_low_and_the_30_week_average_and_the_mirror_for_a_short():
+    wL, wH = np.array([90.0, 92.0, 100.0]), np.array([99.0, 101.0, 110.0])
+    sma = np.array([95.0, 96.0, 94.0])
+    cfg = ss.TF["W"]
+    assert cfg["stop_mode"] == "sma"
+    assert abs(ss._weekly_stop(wL, wH, sma, 2, True, cfg) - 94.0 * (1 - ss.STOP_BUFFER)) < 1e-9                  # the candle gapped up: its low (100) is over the average (94): the stop is the average
+    wL2 = np.array([90.0, 92.0, 91.0])
+    assert abs(ss._weekly_stop(wL2, wH, sma, 2, True, cfg) - 91.0 * (1 - ss.STOP_BUFFER)) < 1e-9                  # the low (91) is under the average: the low
+    assert abs(ss._weekly_stop(wL, np.array([99.0, 101.0, 92.0]), sma, 2, False, cfg) - 94.0 * (1 + ss.STOP_BUFFER)) < 1e-9      # a short: the higher of the candle's high (92) and the average (94)
+    assert abs(ss._weekly_stop(wL, wH, sma, 2, False, cfg) - 110.0 * (1 + ss.STOP_BUFFER)) < 1e-9
+    old = {**cfg, "stop_mode": "lows"}
+    assert abs(ss._weekly_stop(wL, wH, sma, 2, True, old) - 92.0 * (1 - ss.STOP_BUFFER)) < 1e-9 and abs(ss._weekly_stop(wL, wH, sma, 2, False, old) - 110.0 * (1 + ss.STOP_BUFFER)) < 1e-9   # the earlier rule: the lows / highs of two weeks
+    assert ss.TF["D"].get("stop_mode") is None and ss.TF["WS"].get("stop_mode") is None                           # only the weekly crossover changed
+    df, w, _ = _weekly_world("long", exit_=False, flat_after=0, after=3)
+    r = ss.reason({**ss.signals(df, "W", None, "long")[0], "side": "long", "tf": "W", "vr": 1.0}, ss.TF["W"])
+    assert "under the lower of its low and the average" in r and "previous week" not in r
