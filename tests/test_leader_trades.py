@@ -50,7 +50,7 @@ def test_the_file_has_compact_rows_and_a_sell_date_for_every_trade():
     frames = _universe(seed=2)
     h = lt.history(frames, set(frames))
     json.dumps(h)
-    assert h["cols"] == lt.COLS + ["sell"] and h["hold"] == momentum.HOLD_SESSIONS and h["rows"]
+    assert h["cols"] == lt.COLS + ["sell", "sec"] and h["hold"] == momentum.HOLD_SESSIONS and h["rows"]
     c = {k: i for i, k in enumerate(h["cols"])}
     for r in h["rows"]:
         assert r[c["ent"]] > r[c["sig"]] and r[c["ext"]] >= r[c["ent"]] and r[c["sell"]] > r[c["sig"]] and r[c["stop"]] < r[c["entry"]] and r[c["out"]] in (0, 1, 2)
@@ -112,3 +112,27 @@ def test_the_page_opens_on_the_today_view_with_buys_only():
         assert needle in html, needle
     today = html[html.index("function renderToday"):html.index("function enterSwing")]
     assert "bearish" not in today.lower() and "sell below" not in today.lower() and 'side === "short"' not in today and 'side || "long") === "short"' not in today          # buys only: no bearish rows in the Today view
+
+
+def test_every_trade_and_todays_leader_carries_the_sector_support_flag():
+    from signals import sma_support as ss
+    frames = _universe(seed=2)
+    names = list(frames)
+    sectors = {s: ("Strong" if i % 3 == 0 else "Weak" if i % 3 == 1 else "Tiny") for i, s in enumerate(names)}
+    idx = pd.DatetimeIndex(next(iter(frames.values())).index).normalize()
+    up = pd.Series(True, index=idx)
+    flags = {"Strong": {"d": up, "w": up, "dw": ~up, "ww": ~up}, "Weak": {"d": ~up, "w": ~up, "dw": up, "ww": up}}          # "Tiny" has too few stocks to be measured
+    h = lt.history(frames, set(frames), None, sectors, flags)
+    c = {k: i for i, k in enumerate(h["cols"])}
+    want = {"Strong": 1, "Weak": 0, "Tiny": -1}
+    assert h["rows"] and all(r[c["sec"]] == want[sectors[h["symbols"][r[c["s"]]]]] for r in h["rows"])
+    assert h["sectors"] == {s: sectors[s] for s in h["symbols"]}
+    assert all(t["sec"] == want[sectors[t["s"]]] for t in h["today"])
+    plain = lt.history(frames, set(frames))                                                                      # without sectors every flag is "unknown"
+    assert all(r[c["sec"]] == -1 for r in plain["rows"]) and ss._asof(up, idx[5]) is True
+
+
+def test_the_page_shows_the_sector_in_the_three_tables_and_filters_on_it():
+    page = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('id="ltSec"', "sell: 13, sec: 14 };", "var secCell = function (sym, v)", "secCell(sym, r[LT.sec])", "secCell(t.s,", 'state.ltSec !== "yes" || r[LT.sec] === 1', 'state.ltSec !== "yes" || t.sec === 1', "With sector support:", "ltSec: state.ltSec"):
+        assert needle in page, needle

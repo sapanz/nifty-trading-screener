@@ -219,7 +219,7 @@ def main() -> None:
     try:                                                                  # the Swing tab's "High-range leader trades": every day's leaders traded by the Momentum rules, with entries, exits and what is held now
         lead_frames = {sym: df for sym, df in frames_all.items() if sym in fo or sym in big_leaders} if mcap_min else frames   # the leaders: F&O stocks plus the stocks above the larger line
         logger.info("Leaders universe: %d stocks (%d F&O) above %d cr", len(lead_frames), sum(1 for s in lead_frames if s in fo), config.LEADERS_MCAP_MIN_CR)
-        lead = leader_trades.history(lead_frames, set(lead_frames), fo)
+        lead = leader_trades.history(lead_frames, set(lead_frames), fo, sectors, sma_support.sector_flags(frames, sectors))      # the sector flags come from the same universe as the SMA lists
         secure.write_json(OUT_DIR / "leader_trades.json", lead)
         (OUT_DIR / "leader_hist" / "c").mkdir(parents=True, exist_ok=True)
         for symbol in lead["symbols"]:
