@@ -978,6 +978,8 @@ candles, so a stock whose real peak is older than that can show here although it
 
 * **Columns**: price, the high and the date it was made, how far the last close is under it, sessions since the high (0 = today), volume against the 20-day average, the momentum rank (M badge, the same
   rank as the Momentum screener) and the 3-month and 1-year returns. A NEW HIGH badge means today's high is above every earlier high.
+* **Sector**: a Sector column with the same sector-support tick as the moving-average lists (the sector's equal-weight index, three stocks at least, is above its own 21-day average and that average is
+  rising: green tick; red cross if not; grey if the sector has too few stocks), and a Sector support filter (Any / Required).
 * **Filters**: Within (0.5 / 2 / 5 / 10%), F&O stocks only, made a new high today; sort by closeness, newest high, volume, momentum or 3-month return. Click a row for a candle chart with the high drawn as a dashed
   line; Previous / Next and the arrow keys step through the list. The filters are remembered in the browser.
 * **What happened next in the past**: the table under the list. Over every stock and session since a stock had a year of history (2021-26, about 790,000 observations), the next 20 sessions' return by how far under

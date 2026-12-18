@@ -5,6 +5,7 @@ still below it - the page says so). For every stock with at least a year of hist
   * `ath` / `ath_date`  the highest high in the history (today's candle included), `pct_below` how far the last close is under it (0 = a close at the high),
   * `new_high`          today's high is a new high (it is at or above every earlier high),
   * `days_since`        sessions since the high was made (0 = today),
+  * `sector_ok`         the stock's sector supports it: the sector's equal-weight index (three stocks at least) is above its own 21-day average and that average is rising (`sector_known` False: too few stocks),
   * the volume against its 20-day average, the momentum rank (the dashboard's: the average percentile of the 20- and 60-session returns), the 3-month and 1-year returns and a small candle series
     for the chart.
 Stocks within `NEAR_PCT` of the high are listed. `stats` is what the history says about buying such stocks: the next 20 sessions' return (close to close) by how far below the high the stock closed.
@@ -23,7 +24,7 @@ FWD = 20                         # the history's question: what did the stock do
 BUCKETS = (("Made a new high that day", None), ("Closed within 0.5% of the high", (-0.5, 0.0)), ("0.5-2% under the high", (-2.0, -0.5)), ("2-5% under", (-5.0, -2.0)), ("5-10% under", (-10.0, -5.0)), ("More than 10% under", (-1e9, -10.0)))
 
 
-def _row(symbol: str, df: pd.DataFrame, mrank: pd.Series | None, sectors: dict, fo: set) -> dict | None:
+def _row(symbol: str, df: pd.DataFrame, mrank: pd.Series | None, sectors: dict, fo: set, flags: dict | None = None) -> dict | None:
     if df is None or len(df) < MIN_SESSIONS:
         return None
     dates = pd.DatetimeIndex(df.index).normalize()
@@ -47,7 +48,8 @@ def _row(symbol: str, df: pd.DataFrame, mrank: pd.Series | None, sectors: dict, 
         mom = None if m != m else int(round(float(m) * 100))
     tail = df.tail(CANDLES)
     ret = lambda s: None if n <= s else round(float((C[-1] / C[-1 - s] - 1) * 100), 1)           # noqa: E731
-    return {"symbol": symbol, "fo": symbol in fo, "sector": sectors.get(symbol), "price": round(float(C[-1]), 2), "ath": round(ath, 2), "ath_date": dates[k].strftime("%Y-%m-%d"),
+    return {"symbol": symbol, "fo": symbol in fo, "sector": sectors.get(symbol), "sector_known": sectors.get(symbol) in (flags or {}),
+            "sector_ok": bool(flags and sectors.get(symbol) in flags and sma_support._asof(flags[sectors.get(symbol)]["d"], dates[-1])), "price": round(float(C[-1]), 2), "ath": round(ath, 2), "ath_date": dates[k].strftime("%Y-%m-%d"),
             "pct_below": round(pct_below, 2), "new_high": bool(H[-1] >= prior * 0.99999 and H[-1] >= ath * 0.99999), "days_since": int(n - 1 - k),
             "vr": None if not vol_base > 0 or V[-1] != V[-1] else round(float(V[-1] / vol_base), 2), "mom": mom, "r3m": ret(63), "r1y": ret(252),
             "candles": {"d": [d.strftime("%Y-%m-%d") for d in pd.DatetimeIndex(tail.index).normalize()], "c": [[round(float(x), 2) for x in r] for r in tail[["open", "high", "low", "close"]].to_numpy()]}}
@@ -87,9 +89,10 @@ def stats(frames: dict[str, pd.DataFrame]) -> list[dict]:
 def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], now) -> dict:
     """The ath.json payload: the stocks within NEAR_PCT of their high, with counts and the history's own answer (`stats`)."""
     mrank = sma_support.momentum_rank(frames)
+    flags = sma_support.sector_flags(frames, sectors)
     rows = []
     for symbol, df in frames.items():
-        r = _row(symbol, df, mrank[symbol] if symbol in mrank else None, sectors, fo)
+        r = _row(symbol, df, mrank[symbol] if symbol in mrank else None, sectors, fo, flags)
         if r:
             rows.append(r)
     asof = max(pd.DatetimeIndex(df.index).normalize()[-1] for df in frames.values()) if frames else None

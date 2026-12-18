@@ -96,3 +96,18 @@ def test_the_sma_rows_and_history_carry_the_high_and_the_page_filters_on_them():
     for needle in ('id="smaAth"', "function smaAthOk(", "ap: 18, ad: 19", "smaAthOk(r.ath_pct, r.ath_days)", "smaAthOk(r[C.ap], r[C.ad])", '"smaAth"', "smaAth: state.smaAth", "all-time high"):
         assert needle in p, needle
     assert "pct >= -5" in p and "days <= 60" in p
+
+
+def test_the_row_carries_the_sector_support_flag_and_the_page_shows_and_filters_on_it():
+    df = _rising()
+    idx = pd.DatetimeIndex(df.index).normalize()
+    up = pd.Series(True, index=idx)
+    flags = {"Metals": {"d": up, "w": up, "dw": ~up, "ww": ~up}, "Weak": {"d": ~up, "w": ~up, "dw": up, "ww": up}}
+    assert ah._row("A", df, None, {"A": "Metals"}, set(), flags)["sector_ok"] is True
+    weak = ah._row("B", df, None, {"B": "Weak"}, set(), flags)
+    assert weak["sector_ok"] is False and weak["sector_known"] is True
+    small = ah._row("C", df, None, {"C": "Tiny"}, set(), flags)
+    assert small["sector_known"] is False and small["sector_ok"] is False                                 # too few stocks to measure the sector
+    p = _page()
+    for needle in ('id="athSec2"', "state.athSec", "r.sector_ok", "r.sector_known", "athSec: state.athSec"):
+        assert needle in p, needle
