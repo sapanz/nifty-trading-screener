@@ -971,6 +971,20 @@ Added at your request, next to (not instead of) *Trendline breakout + pause*. Ki
 - **What the backtest says** (748-stock research universe, Dec 2020 - Nov 2026, 0.10% costs, 3R target, stop 1 ATR beyond the candle, volume 1.5x; today's list, so survivors; R per trade): long falling line +0.13R over 3,156 trades (2024-26 -0.07R); long channel +0.28R over 1,350 (2024-26 +0.04R). In a broad market (breadth >= 70%) the falling-line long makes **+0.40R (PF 1.76, 1,100 trades; 2024-26 +0.19R, PF 1.33)** and the channel long **+0.58R (PF 2.25, 652 trades; 2024-26 +0.32R, PF 1.58, 232 trades)**; with breadth under 70% both are about 0R (2024-26 -0.16R / -0.08R). **Shorts lose in every cut**: falling-line short -0.17R, channel short -0.30R (2024-26 -0.14R / -0.22R), so they carry no quality tag and are shown for information. Same story as the other strategies: the market gate does the work, the pattern adds little by itself.
 - The existing *Trendline breakdown (short)* kind (a red close under a rising line, no volume rule) is unchanged, so a stock can appear in both.
 
+### All-time highs (Swing tab, under the moving-average strategies)
+
+A table of the stocks trading at, or within 0.5 / 2 / 5 / 10% of, their **all-time high**. "All-time" is the highest high in the history the dashboard holds: the build downloads 6 years of daily
+candles, so a stock whose real peak is older than that can show here although it is still below it (the page says so under the heading).
+
+* **Columns**: price, the high and the date it was made, how far the last close is under it, sessions since the high (0 = today), volume against the 20-day average, the momentum rank (M badge, the same
+  rank as the Momentum screener) and the 3-month and 1-year returns. A NEW HIGH badge means today's high is above every earlier high.
+* **Filters**: Within (0.5 / 2 / 5 / 10%), F&O stocks only, made a new high today; sort by closeness, newest high, volume, momentum or 3-month return. Click a row for a candle chart with the high drawn as a dashed
+  line; Previous / Next and the arrow keys step through the list. The filters are remembered in the browser.
+* **What happened next in the past**: the table under the list. Over every stock and session since a stock had a year of history (2021-26, about 790,000 observations), the next 20 sessions' return by how far under
+  its high the stock closed. A stock that made a new high that day went on to average +3.03% (median +1.57%, 56% rose) against +1.84% (median +0.61%, 53% rose) for every stock and session - an edge of about
+  1.2 points a month, positive in both 2021-23 and 2024-26 (+4.05% / +2.26%), but it is a statement about a rising market with today's surviving stocks, not a trade rule: there is no entry, stop or exit here.
+* Built by `signals/all_time_high.py` and published as `ath.json` by the Price action build (a failure there does not stop the other files).
+
 ### High-range leader trades (Swing tab, under Movers)
 
 The leader list changes every day, which made the 20-session rule hard to follow. This section shows each leader as a **trade with its own clock**: bought at the next open, sold at the close of the 20th session after its signal (or at its 4 x ATR stop) - whether or not it is still on the leader list - and never bought again while it is still held. Two views:

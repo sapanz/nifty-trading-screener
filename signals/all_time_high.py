@@ -1,0 +1,99 @@
+"""Stocks at or near their ALL-TIME HIGH (the Swing tab's "All-time highs" section; published as ath.json by the Price action build).
+
+"All-time" means the highest high in the history the dashboard holds (the build downloads 6 years of daily candles, so a stock whose real peak is older than that can show here although it is
+still below it - the page says so). For every stock with at least a year of history:
+  * `ath` / `ath_date`  the highest high in the history (today's candle included), `pct_below` how far the last close is under it (0 = a close at the high),
+  * `new_high`          today's high is a new high (it is at or above every earlier high),
+  * `days_since`        sessions since the high was made (0 = today),
+  * the volume against its 20-day average, the momentum rank (the dashboard's: the average percentile of the 20- and 60-session returns), the 3-month and 1-year returns and a small candle series
+    for the chart.
+Stocks within `NEAR_PCT` of the high are listed. `stats` is what the history says about buying such stocks: the next 20 sessions' return (close to close) by how far below the high the stock closed.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from signals import sma_support
+
+NEAR_PCT = 10.0                  # listed: a last close at most this % under the high
+MIN_SESSIONS = 250               # a stock needs a year of history before its high means anything
+CANDLES = 120                    # sessions in the chart
+FWD = 20                         # the history's question: what did the stock do over the next 20 sessions
+BUCKETS = (("Made a new high that day", None), ("Closed within 0.5% of the high", (-0.5, 0.0)), ("0.5-2% under the high", (-2.0, -0.5)), ("2-5% under", (-5.0, -2.0)), ("5-10% under", (-10.0, -5.0)), ("More than 10% under", (-1e9, -10.0)))
+
+
+def _row(symbol: str, df: pd.DataFrame, mrank: pd.Series | None, sectors: dict, fo: set) -> dict | None:
+    if df is None or len(df) < MIN_SESSIONS:
+        return None
+    dates = pd.DatetimeIndex(df.index).normalize()
+    H, L, C = (df[c].to_numpy(float) for c in ("high", "low", "close"))
+    V = df["volume"].to_numpy(float) if "volume" in df else np.full(len(df), np.nan)
+    n = len(C)
+    k = int(np.argmax(H))                                              # the first session with the highest high
+    for j in range(n - 1, -1, -1):                                     # ... the LAST one when the high was matched later
+        if H[j] >= H[k] * 0.99999:
+            k = j
+            break
+    ath = float(H[k])
+    pct_below = float((C[-1] / ath - 1) * 100)
+    if pct_below < -NEAR_PCT:
+        return None
+    prior = H[:n - 1].max() if n > 1 else H[0]
+    vol_base = np.nanmean(V[-21:-1]) if n > 21 else np.nan
+    mom = None
+    if mrank is not None and len(mrank):
+        m = mrank.reindex(dates[-1:]).iloc[0] if dates[-1] in mrank.index else np.nan
+        mom = None if m != m else int(round(float(m) * 100))
+    tail = df.tail(CANDLES)
+    ret = lambda s: None if n <= s else round(float((C[-1] / C[-1 - s] - 1) * 100), 1)           # noqa: E731
+    return {"symbol": symbol, "fo": symbol in fo, "sector": sectors.get(symbol), "price": round(float(C[-1]), 2), "ath": round(ath, 2), "ath_date": dates[k].strftime("%Y-%m-%d"),
+            "pct_below": round(pct_below, 2), "new_high": bool(H[-1] >= prior * 0.99999 and H[-1] >= ath * 0.99999), "days_since": int(n - 1 - k),
+            "vr": None if not vol_base > 0 or V[-1] != V[-1] else round(float(V[-1] / vol_base), 2), "mom": mom, "r3m": ret(63), "r1y": ret(252),
+            "candles": {"d": [d.strftime("%Y-%m-%d") for d in pd.DatetimeIndex(tail.index).normalize()], "c": [[round(float(x), 2) for x in r] for r in tail[["open", "high", "low", "close"]].to_numpy()]}}
+
+
+def stats(frames: dict[str, pd.DataFrame]) -> list[dict]:
+    """What buying near a high did in the past, over every stock and session since a stock had a year of history: for each distance-under-the-high bucket the number of observations, the average and
+    median return of the next `FWD` sessions (close to close), the share that rose, and the average for 2021-23 and for 2024-26 (the history is one rising market with a few corrections: weigh it that way)."""
+    parts = []
+    for symbol, df in frames.items():
+        if df is None or len(df) < MIN_SESSIONS + FWD + 1:
+            continue
+        H, C = df["high"].to_numpy(float), df["close"].to_numpy(float)
+        run = np.maximum.accumulate(H)
+        dist = (C / run - 1) * 100
+        new = np.r_[False, H[1:] >= run[:-1] * 0.99999]                 # the day's high is at or over every earlier high
+        fwd = np.r_[(C[FWD:] / C[:-FWD] - 1) * 100, np.full(FWD, np.nan)]
+        year = pd.DatetimeIndex(df.index).year.to_numpy()
+        ok = (np.arange(len(C)) >= MIN_SESSIONS) & ~np.isnan(fwd)
+        parts.append(pd.DataFrame({"d": dist[ok], "f": fwd[ok], "y": year[ok], "new": new[ok]}))
+    if not parts:
+        return []
+    a = pd.concat(parts, ignore_index=True)
+    out = []
+    for name, rng in BUCKETS:
+        g = a[a["new"]] if rng is None else a[(a["d"] > rng[0]) & (a["d"] <= rng[1])] if rng[0] > -1e8 else a[a["d"] <= rng[1]]
+        if not len(g):
+            continue
+        early, late = g[g["y"] <= 2023]["f"], g[g["y"] >= 2024]["f"]
+        out.append({"bucket": name, "n": int(len(g)), "avg": round(float(g["f"].mean()), 2), "median": round(float(g["f"].median()), 2), "up_pct": round(float((g["f"] > 0).mean() * 100), 1),
+                    "avg_2021_23": None if not len(early) else round(float(early.mean()), 2), "avg_2024_26": None if not len(late) else round(float(late.mean()), 2)})
+    out.append({"bucket": "Every stock and session (the baseline)", "n": int(len(a)), "avg": round(float(a["f"].mean()), 2), "median": round(float(a["f"].median()), 2), "up_pct": round(float((a["f"] > 0).mean() * 100), 1),
+                "avg_2021_23": round(float(a[a["y"] <= 2023]["f"].mean()), 2), "avg_2024_26": round(float(a[a["y"] >= 2024]["f"].mean()), 2)})
+    return out
+
+
+def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], now) -> dict:
+    """The ath.json payload: the stocks within NEAR_PCT of their high, with counts and the history's own answer (`stats`)."""
+    mrank = sma_support.momentum_rank(frames)
+    rows = []
+    for symbol, df in frames.items():
+        r = _row(symbol, df, mrank[symbol] if symbol in mrank else None, sectors, fo)
+        if r:
+            rows.append(r)
+    asof = max(pd.DatetimeIndex(df.index).normalize()[-1] for df in frames.values()) if frames else None
+    rows.sort(key=lambda r: (-r["pct_below"], r["symbol"]))
+    return {"asof": None if asof is None else asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "universe": len(frames), "near_pct": NEAR_PCT, "history_years": 6, "rows": rows,
+            "counts": {"new_high": sum(r["new_high"] for r in rows), "at_high": sum(r["pct_below"] >= -0.5 for r in rows), "within_2": sum(r["pct_below"] >= -2 for r in rows), "within_5": sum(r["pct_below"] >= -5 for r in rows),
+                       "within_10": len(rows)}, "stats": stats(frames), "fwd_sessions": FWD}

@@ -24,7 +24,7 @@ import time  # noqa: E402
 
 import requests  # noqa: E402
 
-from signals import config, data, forward_log, leader_trades, macro, news, nse_events, peers, price_action, price_action_board, price_action_model, runtime, secure, sma_support, universe, value_universe  # noqa: E402
+from signals import all_time_high, config, data, forward_log, leader_trades, macro, news, nse_events, peers, price_action, price_action_board, price_action_model, runtime, secure, sma_support, universe, value_universe  # noqa: E402
 from signals.publish import publish_directory  # noqa: E402
 from signals.upstox_client import UpstoxClient  # noqa: E402
 
@@ -207,6 +207,12 @@ def main() -> None:
         logger.info("SMA support backtest: %d trades in %d stocks", len(past_sma["rows"]), len(past_sma["symbols"]))
     except Exception as exc:  # noqa: BLE001
         logger.warning("SMA support list failed: %s", exc)
+    try:                                                                  # the Swing tab's "All-time highs" section (signals/all_time_high.py); a failure here must not stop the rest
+        ath = all_time_high.build(frames, sectors, fo, datetime.now(IST))
+        secure.write_json(OUT_DIR / "ath.json", ath)
+        logger.info("All-time highs: %d stocks within %.0f%% of their high (%d new highs today)", len(ath["rows"]), ath["near_pct"], ath["counts"]["new_high"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("All-time highs list failed: %s", exc)
     try:                                                                  # the Swing tab's "High-range leader trades": every day's leaders traded by the Momentum rules, with entries, exits and what is held now
         lead_frames = {sym: df for sym, df in frames_all.items() if sym in fo or sym in big_leaders} if mcap_min else frames   # the leaders: F&O stocks plus the stocks above the larger line
         logger.info("Leaders universe: %d stocks (%d F&O) above %d cr", len(lead_frames), sum(1 for s in lead_frames if s in fo), config.LEADERS_MCAP_MIN_CR)

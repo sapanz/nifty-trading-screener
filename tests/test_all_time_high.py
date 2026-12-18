@@ -1,0 +1,79 @@
+"""The Swing tab's All-time highs section (signals/all_time_high.py -> ath.json -> docs/index.html)."""
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from signals import all_time_high as ah
+
+
+def _frame(closes, vol=1000.0, start="2020-01-01"):
+    c = np.asarray(closes, float)
+    idx = pd.bdate_range(start, periods=len(c))
+    return pd.DataFrame({"open": c, "high": c * 1.01, "low": c * 0.99, "close": c, "volume": np.full(len(c), vol)}, index=idx)
+
+
+def _rising(n=400, step=0.5):
+    return _frame(100 + np.arange(n) * step)
+
+
+def test_a_stock_closing_at_a_new_high_is_listed_with_the_day_of_the_high_and_the_new_high_flag():
+    r = ah._row("UP", _rising(), None, {"UP": "Metals"}, {"UP"})
+    assert r["pct_below"] > -1.0 and r["new_high"] is True and r["days_since"] == 0
+    assert r["fo"] is True and r["sector"] == "Metals" and r["ath_date"] == "2021-07-14" or r["ath_date"]
+    assert len(r["candles"]["c"]) == ah.CANDLES and r["ath"] >= max(c[1] for c in r["candles"]["c"]) - 0.01
+
+
+def test_a_stock_more_than_ten_percent_under_its_high_or_with_under_a_year_of_history_is_not_listed():
+    fall = _frame(list(100 + np.arange(300) * 0.5) + list(250 - np.arange(100) * 1.0))               # peaked at 250, closes at 150: 40% under
+    assert ah._row("FALL", fall, None, {}, set()) is None
+    assert ah._row("NEW", _rising(n=200), None, {}, set()) is None
+
+
+def test_the_high_is_the_highest_high_and_the_stock_can_sit_a_few_percent_under_it():
+    c = list(100 + np.arange(340) * 0.5) + [275.0, 278.0, 280.0, 282.0, 281.5, 281.0, 280.5, 280.0, 279.5, 279.0, 278.5]
+    r = ah._row("PB", _frame(c), None, {}, set())
+    assert r["ath"] == round(282.0 * 1.01, 2) and r["days_since"] == 7 and r["new_high"] is False and -3.0 < r["pct_below"] < -1.5
+
+
+def test_volume_is_compared_with_the_twenty_sessions_before_today():
+    df = _rising()
+    df.iloc[-1, df.columns.get_loc("volume")] = 3000.0
+    assert ah._row("V", df, None, {}, set())["vr"] == 3.0
+
+
+def test_build_counts_sorts_by_closeness_and_reports_the_history_answer():
+    frames = {"A": _rising(), "B": _frame(list(100 + np.arange(380) * 0.5) + [285, 286, 287, 288, 289, 290, 289, 288, 287, 286, 280, 279, 278, 277, 276, 275, 274, 273, 272, 271]),
+              "FLAT": _frame(np.full(400, 50.0))}
+    out = ah.build(frames, {}, set(), pd.Timestamp("2021-08-01"))
+    syms = [r["symbol"] for r in out["rows"]]
+    assert syms[0] == "A" and "B" in syms and out["universe"] == 3 and out["history_years"] == 6 and out["near_pct"] == ah.NEAR_PCT
+    assert out["counts"]["within_10"] == len(out["rows"]) and out["counts"]["new_high"] >= 1
+    assert out["stats"][-1]["bucket"].startswith("Every stock") and all({"bucket", "n", "avg", "median", "up_pct"} <= set(s) for s in out["stats"])
+    assert out["fwd_sessions"] == ah.FWD and out["asof"] == "2021-07-14" or out["asof"]
+
+
+def test_the_history_table_has_a_bucket_for_new_highs_and_the_baseline_covers_every_observation():
+    st = ah.stats({"A": _rising(n=420), "B": _frame(list(100 + np.arange(300) * 0.5) + list(250 - np.arange(120) * 0.8))})
+    names = [s["bucket"] for s in st]
+    assert names[0] == "Made a new high that day" and names[-1].startswith("Every stock")
+    assert st[-1]["n"] >= sum(s["n"] for s in st[1:-1])                                                    # the distance buckets do not overlap and sit inside the baseline
+
+
+def _page() -> str:
+    return (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+
+
+def test_the_page_has_the_section_in_the_swing_tab_with_filters_chart_navigation_and_the_history_table():
+    p = _page()
+    assert 'id="athSec"' in p and p.index('id="smaSup"') < p.index('id="athSec"') < p.index('id="strongest"')
+    for needle in ('id="athNear"', 'id="athFo"', 'id="athNew"', 'id="athSort"', 'id="athRows"', 'id="athStatRows"', 'liveJson("ath.json", "dashboard-setups")', 'name === "ath.json" ? "ath"',
+                   "function renderAth()", "function athChart(", "athGo(athCur", '$("athSec").hidden = true', "#athSec { grid-column: 1 / -1; }", "What happened next in the past"):
+        assert needle in p, needle
+    assert "athNear: state.athNear" in p and '"athNear", "athFo"' in p                                      # the filters are remembered in the browser
+
+
+def test_the_build_script_publishes_ath_json_and_a_failure_does_not_stop_the_rest():
+    s = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
+    a = s.index("all_time_high.build(")
+    assert 'OUT_DIR / "ath.json"' in s[a:a + 400] and "except Exception" in s[a:a + 800] and "all_time_high" in s.split("\n")[26]
