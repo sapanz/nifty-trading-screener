@@ -639,7 +639,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                         "target": None if r["target"] is None else round(r["target"], 2), "target_kind": r["target_kind"], "trail": r["target_kind"] == "trail", "risk_pct": round(r["risk_pct"], 2),
                         "reward_pct": None if r["reward_pct"] is None else round(r["reward_pct"], 2), "rr": None if r["rr"] is None else round(r["rr"], 2),
                         "breadth": breadth_at(breadth if tf in WEEKLY else breadth_d, r["date"]), "exit_watch": None if r.get("exit_watch") is None else round(r["exit_watch"], 2),
-                        "mom": None if r.get("mom") is None else round(r["mom"]),
+                        "mom": None if r.get("mom") is None else round(r["mom"]), "ath_pct": ath_context(df, r["date"])[0], "ath_days": ath_context(df, r["date"])[1],
                         "quality": bool(side == "long" and (crossover_quality(breadth_at(breadth_d, r["date"]), _val(mvol, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])) if tf in ("D", "S", "ST")
                                                             else weekly_quality(breadth_at(breadth, r["date"]), _val(liq[symbol] if symbol in liq else None, r["date"])))),
                         "vr": None if r["vr"] is None else round(r["vr"], 2), "sector_ok": bool(r["sector_ok"]), "sector_known": sec in flags,
@@ -687,7 +687,7 @@ def crossover_quality(breadth_pct: float | None, vol: float | None, liq: float |
 
 EPOCH = pd.Timestamp("2000-01-01")
 HIST_MIN_VOLUME = 1.0                       # the backtest list keeps the trades whose volume was at least this multiple of the 20-day (20-week) average
-HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "br", "q", "sl"]
+HIST_COLS = ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "br", "q", "sl", "ap", "ad"]
 HIST_OUT = ["stop", "target", "time", "trail"]
 
 
@@ -722,12 +722,28 @@ def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[st
                                  round(sig["vr"], 2), int(bool(sig["sector_ok"])),
                                  -1 if breadth_at(breadth if tf in WEEKLY else breadth_d, sig["date"]) is None else int(round(breadth_at(breadth if tf in WEEKLY else breadth_d, sig["date"]))),
                                  int(side == "long" and (crossover_quality(breadth_at(breadth_d, sig["date"]), _val(mvol, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])) if tf in ("D", "S", "ST")
-                                                         else weekly_quality(breadth_at(breadth, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])))), round(sig["slope"], 1)])
+                                                         else weekly_quality(breadth_at(breadth, sig["date"]), _val(liq[symbol] if symbol in liq else None, sig["date"])))), round(sig["slope"], 1), *ath_context(df, sig["date"])])
         if mine:
             symbols.append(symbol)
             rows += [[len(symbols) - 1] + m[1:] for m in mine]
     rows.sort(key=lambda x: (x[4], x[0]))
     return {"cols": HIST_COLS, "symbols": symbols, "sectors": {s: sectors.get(s) for s in symbols}, "fo": [s for s in symbols if s in fo], "rows": rows, "min_volume": HIST_MIN_VOLUME}
+
+
+ATH_MIN_SESSIONS = 250                # a stock needs a year of candles before its high means anything (the build holds 6 years, so the history's first year carries no high)
+
+
+def ath_context(df: pd.DataFrame, date) -> tuple[float | None, int | None]:
+    """Where the stock stood against its all-time high (the highest high of the candles held, up to and including the session of `date`): the close's % under it (0 = a close at it) and the sessions since
+    the high was made. None, None while the stock has less than a year of candles."""
+    dates = pd.DatetimeIndex(df.index).normalize()
+    j = int(dates.searchsorted(pd.Timestamp(date).normalize(), side="right")) - 1
+    if j < ATH_MIN_SESSIONS:
+        return None, None
+    H = df["high"].to_numpy(float)[:j + 1]
+    top = H.max()
+    k = int(np.flatnonzero(H >= top * 0.99999)[0])
+    return round(float((df["close"].to_numpy(float)[j] / top - 1) * 100), 1), int(j - k)
 
 
 def reason(r: dict, cfg: dict) -> str:

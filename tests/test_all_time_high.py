@@ -77,3 +77,22 @@ def test_the_build_script_publishes_ath_json_and_a_failure_does_not_stop_the_res
     s = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
     a = s.index("all_time_high.build(")
     assert 'OUT_DIR / "ath.json"' in s[a:a + 400] and "except Exception" in s[a:a + 800] and "all_time_high" in s.split("\n")[26]
+
+
+def test_ath_context_gives_the_close_under_the_running_high_and_the_sessions_since_it_and_nothing_for_a_young_stock():
+    from signals import sma_support as ss
+    c = list(100 + np.arange(300) * 0.5) + [240.0, 235.0, 230.0, 228.0, 226.0, 224.0]                  # peaks at 249.5 * 1.01, then falls
+    df = _frame(c)
+    pct, days = ss.ath_context(df, df.index[-1])
+    assert days == 6 and -12 < pct < -10
+    assert ss.ath_context(df, df.index[100]) == (None, None)                                           # under a year of candles at that date
+    assert ss.ath_context(df, df.index[299])[1] == 0                                                   # on the day of the high itself
+
+
+def test_the_sma_rows_and_history_carry_the_high_and_the_page_filters_on_them():
+    from signals import sma_support as ss
+    p = _page()
+    assert ss.HIST_COLS[-2:] == ["ap", "ad"]
+    for needle in ('id="smaAth"', "function smaAthOk(", "ap: 18, ad: 19", "smaAthOk(r.ath_pct, r.ath_days)", "smaAthOk(r[C.ap], r[C.ad])", '"smaAth"', "smaAth: state.smaAth", "all-time high"):
+        assert needle in p, needle
+    assert "pct >= -5" in p and "days <= 60" in p

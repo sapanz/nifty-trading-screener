@@ -983,6 +983,11 @@ candles, so a stock whose real peak is older than that can show here although it
 * **What happened next in the past**: the table under the list. Over every stock and session since a stock had a year of history (2021-26, about 790,000 observations), the next 20 sessions' return by how far under
   its high the stock closed. A stock that made a new high that day went on to average +3.03% (median +1.57%, 56% rose) against +1.84% (median +0.61%, 53% rose) for every stock and session - an edge of about
   1.2 points a month, positive in both 2021-23 and 2024-26 (+4.05% / +2.26%), but it is a statement about a rising market with today's surviving stocks, not a trade rule: there is no entry, stop or exit here.
+* **Does it help the moving-average strategies? No (backtest, Dec 2026).** Each crossover / support signal was tagged with where the stock stood against its all-time high on the signal candle (needs a year of
+  candles first, so signals from Dec 2021, 54,900 trades). Average per trade after costs: swing crossover all +0.93%, within 5% of the high +0.77%, high made in the last 60 sessions +0.84%; with the quality
+  setups only +2.77%, plus within 5% of the high +2.24% (176 trades). Swing support all +0.07% / within 5% +0.09%; weekly crossover all +10.3% / within 5% +9.7% (56 trades); weekly support all +6.2% / within 5% +3.0%.
+  Stocks at their high do no better and slightly worse, and in 2024-26 the weekly lists near the high are weaker. So the page has an optional **All-time high** filter in the Moving average strategies section
+  (Any / within 5% of the high / high made in the last 60 sessions), for both today's setups and the backtest, but it is off by default and not part of any quality setup.
 * Built by `signals/all_time_high.py` and published as `ath.json` by the Price action build (a failure there does not stop the other files).
 
 ### High-range leader trades (Swing tab, under Movers)
