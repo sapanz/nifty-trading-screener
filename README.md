@@ -990,6 +990,11 @@ candles, so a stock whose real peak is older than that can show here although it
   setups only +2.77%, plus within 5% of the high +2.24% (176 trades). Swing support all +0.07% / within 5% +0.09%; weekly crossover all +10.3% / within 5% +9.7% (56 trades); weekly support all +6.2% / within 5% +3.0%.
   Stocks at their high do no better and slightly worse, and in 2024-26 the weekly lists near the high are weaker. So the page has an optional **All-time high** filter in the Moving average strategies section
   (Any / within 5% of the high / high made in the last 60 sessions), for both today's setups and the backtest, but it is off by default and not part of any quality setup.
+* **Backtest tab (pick a date)**: the Latest / Backtest buttons switch the table to any past session. Type a date (or step with Previous day / Next day) and the list shows the stocks within 5% of their
+  all-time high AS OF THAT SESSION (the highest high up to that day, nothing looks ahead), with the sector tick, volume, momentum rank, and what each did over the **next 5 and next 20 sessions** (close to close).
+  The banner gives the average and the share that rose for the listed stocks against every stock that day, and - for the filters you have set - the same over all ~1,200 sessions (about 80,000 picks;
+  picks overlap, a stock near its high for weeks counts every day). The first year of the history has no high yet, so the dates start a year in. Built by `all_time_high.history()` into `ath_hist.json`
+  (about 3 MB, loaded only when the Backtest button is pressed). No chart in this view: the data holds no candles for past dates.
 * Built by `signals/all_time_high.py` and published as `ath.json` by the Price action build (a failure there does not stop the other files).
 
 ### High-range leader trades (Swing tab, under Movers)

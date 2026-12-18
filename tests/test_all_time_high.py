@@ -111,3 +111,29 @@ def test_the_row_carries_the_sector_support_flag_and_the_page_shows_and_filters_
     p = _page()
     for needle in ('id="athSec2"', "state.athSec", "r.sector_ok", "r.sector_known", "athSec: state.athSec"):
         assert needle in p, needle
+
+
+def test_history_lists_the_stocks_near_their_high_as_of_each_session_with_what_they_did_next():
+    up = _rising(n=320, step=0.5)
+    dn = _frame(list(100 + np.arange(280) * 0.5) + list(240 - np.arange(40) * 2.0))                        # peaks at session 279, then falls 33%
+    h = ah.history({"UP": up, "DN": dn}, {}, {"UP"})
+    assert h["cols"] == ah.HIST_COLS and h["symbols"] == ["UP", "DN"] and h["fo"] == ["UP"] and h["near_pct"] == ah.HIST_NEAR and h["fwd"] == [5, 20]
+    assert len(h["dates"]) == len(h["rows"]) == len(h["base"]) == 320 - ah.MIN_SESSIONS
+    c = {k: i for i, k in enumerate(h["cols"])}
+    first = h["rows"][0]                                                                                    # session 250: both stocks are at a high
+    assert sorted(r[c["s"]] for r in first) == [0, 1] and all(r[c["nh"]] == 1 and r[c["ds"]] == 0 and r[c["pb"]] >= -1.0 for r in first)
+    up_row = next(r for r in first if r[c["s"]] == 0)
+    assert up_row[c["f5"]] == round((up["close"].iloc[255] / up["close"].iloc[250] - 1) * 100, 1) and up_row[c["f20"]] == round((up["close"].iloc[270] / up["close"].iloc[250] - 1) * 100, 1)
+    last = h["rows"][-1]                                                                                    # the last session: DN is 30%+ under its high and drops out, UP is still listed, nothing is known next
+    assert [r[c["s"]] for r in last] == [0] and last[0][c["f5"]] is None and last[0][c["f20"]] is None
+    assert h["dates"] == sorted(h["dates"]) and h["base"][0][0] is not None and h["base"][-1] == [None, None]
+    assert all(r[c["so"]] == -1 for rows in h["rows"] for r in rows)                                       # no sectors given: unknown, not "no support"
+
+
+def test_the_page_has_the_backtest_view_with_a_date_picker_and_the_build_publishes_the_history():
+    p = _page()
+    for needle in ('id="athViewHist"', 'id="athDate"', 'id="athPrev"', 'id="athNext"', "function renderAthHist()", "function loadAthHist()", 'liveJson("ath_hist.json", "dashboard-setups")', 'name === "ath_hist.json" ? "athh"',
+                   "athView: state.athView, athDate: state.athDate", "Next 20 sessions"):
+        assert needle in p, needle
+    s = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
+    assert 'OUT_DIR / "ath_hist.json"' in s and "all_time_high.history(" in s

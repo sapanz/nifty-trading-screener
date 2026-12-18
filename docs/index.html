@@ -309,22 +309,32 @@
   <section id="athSec" aria-labelledby="athH" hidden>
     <h2 id="athH">All-time highs <small id="athCount"></small></h2>
     <div class="controls">
+      <div class="mode" role="group" aria-label="Latest list or a past date">
+        <button type="button" id="athViewLive" aria-pressed="true">Latest</button>
+        <button type="button" id="athViewHist" aria-pressed="false">Backtest: pick a date</button>
+      </div>
+      <span class="athHist" hidden>
+        <label>Date <input type="date" id="athDate" aria-label="The session to look at"></label>
+        <span class="mode" role="group" aria-label="Step through the days"><button type="button" id="athPrev" title="The trading day before">&#9664; Previous day</button><button type="button" id="athNext" title="The next trading day">Next day &#9654;</button></span>
+      </span>
+    </div>
+    <div class="controls">
       <label>Within <select id="athNear" aria-label="How close to the high"><option value="0.5">0.5% of the high</option><option value="2">2% of the high</option><option value="5">5% of the high</option><option value="10">10% of the high</option></select></label>
       <label><input type="checkbox" id="athFo"> F&amp;O stocks only</label>
       <label title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector support <select id="athSec2" aria-label="Whether the sector supports the stock"><option value="any">Any</option><option value="yes">Required</option></select></label>
       <label><input type="checkbox" id="athNew"> Made a new high today</label>
-      <label>Sort by <select id="athSort" aria-label="Order of the table"><option value="near">Closest to the high</option><option value="days">Newest high first</option><option value="vr">Volume (highest first)</option><option value="mom">Momentum (highest first)</option><option value="r3m">3-month return</option></select></label>
+      <label>Sort by <select id="athSort" aria-label="Order of the table"><option value="near">Closest to the high</option><option value="days">Newest high first</option><option value="vr">Volume (highest first)</option><option value="mom">Momentum (highest first)</option><option value="r3m">3-month return</option><option value="f20">Next 20 sessions (backtest)</option></select></label>
     </div>
     <div id="athNote" class="momBanner"></div>
     <div class="tablewrap"><table id="athTable">
-      <thead><tr><th>#</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Price</th><th title="The highest high in the history the dashboard holds">All-time high</th><th title="How far the last close is under the high">Below</th><th title="Sessions since the high was made (0 = today)">Since</th><th title="Today's volume / the average of the 20 sessions before it">Volume</th><th>3 months</th><th>1 year</th></tr></thead>
+      <thead><tr><th>#</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th class="athLive">Price</th><th class="athLive" title="The highest high in the history the dashboard holds">All-time high</th><th title="How far the close is under the high">Below</th><th title="Sessions since the high was made (0 = that day)">Since</th><th title="The day's volume / the average of the 20 sessions before it">Volume</th><th class="athLive">3 months</th><th class="athLive">1 year</th><th class="athHist" title="The close 5 sessions later against the close of that day" hidden>Next 5 sessions</th><th class="athHist" title="The close 20 sessions later against the close of that day" hidden>Next 20 sessions</th></tr></thead>
       <tbody id="athRows"></tbody>
     </table></div>
-    <h3 class="tdSub">What happened next in the past</h3>
+    <div id="athStatBox"><h3 class="tdSub">What happened next in the past</h3>
     <div class="tablewrap"><table id="athStats">
       <thead><tr><th>Stock closed</th><th>Cases</th><th>Avg next 20 sessions</th><th>Median</th><th>Rose</th><th>2021-23</th><th>2024-26</th></tr></thead>
       <tbody id="athStatRows"></tbody>
-    </table></div>
+    </table></div></div>
   </section>
   <section id="strongest" aria-labelledby="sbH" hidden>
     <h2 id="sbH">Strongest order blocks <small id="sbCount"></small></h2>
@@ -562,8 +572,8 @@
   var state = { oiGroup: 1, sel: null, oiLive: null, mode: "live", index: null, day: null, dayDate: "", slot: 16, dayCache: {}, data: null, sector: "", fo: false, topN: 25, dir: "all", q: "", sortKey: "volume", sortDir: -1, lvl: "all", ob: "all", blocks: null, rblocks: null, hasOb: false, candles: null, swingCandles: null, swingLatest: null, swingDates: [], swingAsof: "", tab: "oi", sMinR: 0, sMaxStop: "auto", near: "auto", sSort: "conf", cfOnly: false, sFlow: false, sMinSc: 0, sState: "any", sStateBear: "any", sTlGap: "any", sTlPx: "any", sWd: false, sSw: false, sVol: false, sAge: "any", ltView: "now", todaySkip: {}, tdShowSkipped: false, paGroup: true, ltCap: 500000, ltRisk: "0.5", ltYear: "all", ltResult: "all", ltSort: "new", ltShow: "100", lt: null, ltC: {}, smaView: "live", smaYear: "all", smaResult: "all", smaShow: "100", smaHSort: "new", smaHist: null, smaHC: {}, smaTf: "D", smaVol: "any", smaVolH: "any", smaSlope: "any", smaSec: "any", smaAth: "any", smaFo: false, smaSort: "new", sma: null, mnSide: "auto", mnPool: 30, mnSort: "zone", mnZone: "any", mnTl: "any", mnVt: "any", mVt: "any", setups: null, setupsCandles: null, paSel: null, paFo: false, paKind: "all", paSide: "all", paCf: false, paStatus: "all", paMinRR: "1.5", paMaxRisk: "any", paSort: "rr", paEdge: false, paQual: "all", paExit: "target", paQ: "", paTf: "D", paSide: "all", paView: "live", paYear: "", paResult: "all", paHSort: "new", paShow: "50", hist: { index: null, years: {}, candles: {} }, paHist: null, mt: mtLoad(), mtEdit: null, mtFail: {}, mtBusy: {}, mtFilter: "all", paFavs: {}, paFavOnly: false, smaQual: true };
 
   function $(id) { return document.getElementById(id); }
-  function load() { try { var s = JSON.parse(localStorage.getItem("dash") || "{}"); ["sector", "fo", "topN", "dir", "sortKey", "sortDir", "lvl", "ob", "sMinR", "sMaxStop", "near", "sSort", "cfOnly", "sFlow", "sMinSc", "sState", "sStateBear", "sTlGap", "sTlPx", "sWd", "sSw", "sVol", "sAge", "ltView", "paGroup", "todaySkip", "ltCap", "ltRisk", "ltYear", "ltResult", "ltSort", "ltShow", "smaView", "smaYear", "smaResult", "smaShow", "smaHSort", "smaTf", "smaVol", "smaVolH", "smaSlope", "smaSec", "smaAth", "smaFo", "smaSort", "athNear", "athFo", "athNew", "athSec", "athSort", "mnSide", "mnPool", "mnSort", "mnZone", "mnTl", "mnVt", "mVt", "paFo", "paKind", "paSide", "paCf", "paStatus", "paMinRR", "paMaxRisk", "paSort", "paEdge", "paTf", "paSide", "paView", "paYear", "paResult", "paHSort", "paShow", "paQual", "paExit", "paFavs", "paFavOnly"].forEach(function (k) { if (k in s) state[k] = s[k]; }); if ("smaQual2" in s) state.smaQual = !!s.smaQual2; } catch (e) {} }
-  function save() { try { localStorage.setItem("dash", JSON.stringify({ lvl: state.lvl, ob: state.ob, sMinR: state.sMinR, sMaxStop: state.sMaxStop, near: state.near, sSort: state.sSort, cfOnly: state.cfOnly, sFlow: state.sFlow, sMinSc: state.sMinSc, sState: state.sState, sStateBear: state.sStateBear, sTlGap: state.sTlGap, sTlPx: state.sTlPx, sWd: state.sWd, sSw: state.sSw, sVol: state.sVol, sAge: state.sAge, ltView: state.ltView, paGroup: state.paGroup, todaySkip: state.todaySkip, ltCap: state.ltCap, ltRisk: state.ltRisk, ltYear: state.ltYear, ltResult: state.ltResult, ltSort: state.ltSort, ltShow: state.ltShow, smaView: state.smaView, smaYear: state.smaYear, smaResult: state.smaResult, smaShow: state.smaShow, smaHSort: state.smaHSort, smaTf: state.smaTf, smaVol: state.smaVol, smaVolH: state.smaVolH, smaSlope: state.smaSlope, smaSec: state.smaSec, smaAth: state.smaAth, smaFo: state.smaFo, smaSort: state.smaSort, athNear: state.athNear, athFo: state.athFo, athNew: state.athNew, athSec: state.athSec, athSort: state.athSort, mnSide: state.mnSide, mnPool: state.mnPool, mnSort: state.mnSort, mnZone: state.mnZone, mnTl: state.mnTl, mnVt: state.mnVt, mVt: state.mVt, paFo: state.paFo, paKind: state.paKind, paSide: state.paSide, paCf: state.paCf, paStatus: state.paStatus, paMinRR: state.paMinRR, paMaxRisk: state.paMaxRisk, paSort: state.paSort, paEdge: state.paEdge, paTf: state.paTf, paSide: state.paSide, paView: state.paView, paYear: state.paYear, paResult: state.paResult, paHSort: state.paHSort, paShow: state.paShow, paQual: state.paQual, paExit: state.paExit, paFavs: state.paFavs, paFavOnly: state.paFavOnly, smaQual2: state.smaQual, sector: state.sector, fo: state.fo, topN: state.topN, dir: state.dir, sortKey: state.sortKey, sortDir: state.sortDir })); } catch (e) {} }
+  function load() { try { var s = JSON.parse(localStorage.getItem("dash") || "{}"); ["sector", "fo", "topN", "dir", "sortKey", "sortDir", "lvl", "ob", "sMinR", "sMaxStop", "near", "sSort", "cfOnly", "sFlow", "sMinSc", "sState", "sStateBear", "sTlGap", "sTlPx", "sWd", "sSw", "sVol", "sAge", "ltView", "paGroup", "todaySkip", "ltCap", "ltRisk", "ltYear", "ltResult", "ltSort", "ltShow", "smaView", "smaYear", "smaResult", "smaShow", "smaHSort", "smaTf", "smaVol", "smaVolH", "smaSlope", "smaSec", "smaAth", "smaFo", "smaSort", "athNear", "athFo", "athNew", "athSec", "athSort", "athView", "athDate", "mnSide", "mnPool", "mnSort", "mnZone", "mnTl", "mnVt", "mVt", "paFo", "paKind", "paSide", "paCf", "paStatus", "paMinRR", "paMaxRisk", "paSort", "paEdge", "paTf", "paSide", "paView", "paYear", "paResult", "paHSort", "paShow", "paQual", "paExit", "paFavs", "paFavOnly"].forEach(function (k) { if (k in s) state[k] = s[k]; }); if ("smaQual2" in s) state.smaQual = !!s.smaQual2; } catch (e) {} }
+  function save() { try { localStorage.setItem("dash", JSON.stringify({ lvl: state.lvl, ob: state.ob, sMinR: state.sMinR, sMaxStop: state.sMaxStop, near: state.near, sSort: state.sSort, cfOnly: state.cfOnly, sFlow: state.sFlow, sMinSc: state.sMinSc, sState: state.sState, sStateBear: state.sStateBear, sTlGap: state.sTlGap, sTlPx: state.sTlPx, sWd: state.sWd, sSw: state.sSw, sVol: state.sVol, sAge: state.sAge, ltView: state.ltView, paGroup: state.paGroup, todaySkip: state.todaySkip, ltCap: state.ltCap, ltRisk: state.ltRisk, ltYear: state.ltYear, ltResult: state.ltResult, ltSort: state.ltSort, ltShow: state.ltShow, smaView: state.smaView, smaYear: state.smaYear, smaResult: state.smaResult, smaShow: state.smaShow, smaHSort: state.smaHSort, smaTf: state.smaTf, smaVol: state.smaVol, smaVolH: state.smaVolH, smaSlope: state.smaSlope, smaSec: state.smaSec, smaAth: state.smaAth, smaFo: state.smaFo, smaSort: state.smaSort, athNear: state.athNear, athFo: state.athFo, athNew: state.athNew, athSec: state.athSec, athView: state.athView, athDate: state.athDate, athSort: state.athSort, mnSide: state.mnSide, mnPool: state.mnPool, mnSort: state.mnSort, mnZone: state.mnZone, mnTl: state.mnTl, mnVt: state.mnVt, mVt: state.mVt, paFo: state.paFo, paKind: state.paKind, paSide: state.paSide, paCf: state.paCf, paStatus: state.paStatus, paMinRR: state.paMinRR, paMaxRisk: state.paMaxRisk, paSort: state.paSort, paEdge: state.paEdge, paTf: state.paTf, paSide: state.paSide, paView: state.paView, paYear: state.paYear, paResult: state.paResult, paHSort: state.paHSort, paShow: state.paShow, paQual: state.paQual, paExit: state.paExit, paFavs: state.paFavs, paFavOnly: state.paFavOnly, smaQual2: state.smaQual, sector: state.sector, fo: state.fo, topN: state.topN, dir: state.dir, sortKey: state.sortKey, sortDir: state.sortDir })); } catch (e) {} }
 
   function ownerRepo() {
     return [location.hostname.split(".")[0], location.pathname.split("/").filter(Boolean)[0] || ""];
@@ -579,7 +589,7 @@
      rate limit), so a fresh snapshot shows up within a minute. The raw-file CDN caches for ~5 minutes whatever
      the query string, so it is only the fallback - e.g. if the API's 60 requests/hour limit is ever hit. */
   function liveJson(name, branch) {
-    var o = branch ? new URLSearchParams(location.search).get(name === "swing_candles.json" ? "swingc" : name.indexOf("swing_days/") === 0 ? "swingdays" : name === "setups.json" ? "setups" : name === "setups_candles.json" ? "setupsc" : name === "sma_support.json" ? "smas" : name === "sma_hist.json" ? "smah" : name === "ath.json" ? "ath" : name === "leader_trades.json" ? "leader" : name === "forward_log.json" ? "fwd" : "swing") : srcOverride();
+    var o = branch ? new URLSearchParams(location.search).get(name === "swing_candles.json" ? "swingc" : name.indexOf("swing_days/") === 0 ? "swingdays" : name === "setups.json" ? "setups" : name === "setups_candles.json" ? "setupsc" : name === "sma_support.json" ? "smas" : name === "sma_hist.json" ? "smah" : name === "ath.json" ? "ath" : name === "ath_hist.json" ? "athh" : name === "leader_trades.json" ? "leader" : name === "forward_log.json" ? "fwd" : "swing") : srcOverride();
     if (branch && name.indexOf("setups_hist/") === 0) { var hb = new URLSearchParams(location.search).get("setupsh"); if (hb) return fetchJson(hb.replace(/\/?$/, "/") + name.slice(12), true); }
     if (branch && name.indexOf("sma_hist/c/") === 0) { var sc = new URLSearchParams(location.search).get("smahc"); if (sc) return fetchJson(sc.replace(/\/?$/, "/") + name.slice(11), true); }
     if (branch && name.indexOf("leader_hist/c/") === 0) { var lc = new URLSearchParams(location.search).get("leaderc"); if (lc) return fetchJson(lc.replace(/\/?$/, "/") + name.slice(14), true); }
@@ -1955,15 +1965,20 @@
     var sec = $("athSec"); if (state.mode !== "swing") { sec.hidden = true; return; }
     sec.hidden = false;
     if (["0.5", "2", "5", "10"].indexOf(String(state.athNear)) < 0) state.athNear = "5";
-    if (["near", "days", "vr", "mom", "r3m"].indexOf(state.athSort) < 0) state.athSort = "near";
+    if (["near", "days", "vr", "mom", "r3m", "f20"].indexOf(state.athSort) < 0) state.athSort = "near";
+    var histView = state.athView === "hist";
+    $("athViewLive").setAttribute("aria-pressed", String(!histView)); $("athViewHist").setAttribute("aria-pressed", String(histView));
+    Array.prototype.forEach.call(sec.querySelectorAll(".athHist"), function (n) { n.hidden = !histView; }); Array.prototype.forEach.call(sec.querySelectorAll(".athLive"), function (n) { n.hidden = histView; });
+    $("athStatBox").hidden = histView;
     $("athNear").value = String(state.athNear); $("athSort").value = state.athSort; $("athFo").checked = !!state.athFo; $("athNew").checked = !!state.athNew; $("athSec2").value = state.athSec === "yes" ? "yes" : "any";
+    if (histView) { renderAthHist(); return; }
     var body = $("athRows"), sb = $("athStatRows"); body.textContent = ""; sb.textContent = ""; athCtl = []; athCur = -1;
     var d = state.ath, colspan = "10";
     var note = function (t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: colspan, "class": "mute" }, t)); body.appendChild(tr); };
     if (!d) { $("athCount").textContent = ""; $("athNote").textContent = ""; note("Not built yet - the list arrives with the next Price action build (it needs the long candle history that build downloads)."); return; }
     var lim = parseFloat(state.athNear);
     var rows = d.rows.filter(function (r) { return r.pct_below >= -lim && (!state.athFo || r.fo) && (!state.athNew || r.new_high) && (state.athSec !== "yes" || r.sector_ok); });
-    var key = { near: function (r) { return -r.pct_below; }, days: function (r) { return r.days_since; }, vr: function (r) { return -(r.vr === null ? -1 : r.vr); }, mom: function (r) { return -(r.mom === null ? -1 : r.mom); }, r3m: function (r) { return -(r.r3m === null ? -999 : r.r3m); } }[state.athSort];
+    var key = { near: function (r) { return -r.pct_below; }, days: function (r) { return r.days_since; }, vr: function (r) { return -(r.vr === null ? -1 : r.vr); }, mom: function (r) { return -(r.mom === null ? -1 : r.mom); }, r3m: function (r) { return -(r.r3m === null ? -999 : r.r3m); }, f20: function (r) { return -(r.r3m === null ? -999 : r.r3m); } }[state.athSort];
     rows.sort(function (a, b) { return key(a) - key(b) || (a.symbol < b.symbol ? -1 : 1); });
     var cn = d.counts || {};
     $("athCount").textContent = "as of the " + shortDate(d.asof) + " close \u00B7 " + rows.length + " stocks within " + lim + "% \u00B7 " + (cn.new_high || 0) + " made a new high that day";
@@ -2004,6 +2019,63 @@
       tr.appendChild(el("td", { style: "text-align:left;" + (base ? "font-weight:700" : "") }, q.bucket)); tr.appendChild(el("td", null, q.n.toLocaleString("en-IN")));
       tr.appendChild(pc(q.avg)); tr.appendChild(pc(q.median)); tr.appendChild(el("td", null, q.up_pct.toFixed(1) + "%")); tr.appendChild(pc(q.avg_2021_23)); tr.appendChild(pc(q.avg_2024_26));
       sb.appendChild(tr);
+    });
+  }
+  /* ---------- the All-time highs backtest view (ath_hist.json): pick a date, see the stocks within 5% of their all-time high AS OF THAT SESSION and what each did over the next 5 and 20 sessions ---------- */
+  function loadAthHist() {
+    if (state.athHist || state.athHistLoading) return; state.athHistLoading = true;
+    liveJson("ath_hist.json", "dashboard-setups").then(function (d) { state.athHist = d; state.athHistLoading = false; renderAth(); }).catch(function () { state.athHistLoading = false; state.athHist = false; renderAth(); });
+  }
+  function athDateIdx(d, iso) {                                       // the last trading date in the data on or before iso
+    var n = Math.round((Date.parse(iso + "T00:00:00Z") - Date.UTC(2000, 0, 1)) / 864e5), lo = 0, hi = d.dates.length - 1, r = -1;
+    while (lo <= hi) { var m = (lo + hi) >> 1; if (d.dates[m] <= n) { r = m; lo = m + 1; } else hi = m - 1; }
+    return r;
+  }
+  function athSigned(v) { return (v > 0 ? "+" : "") + v.toFixed(1) + "%"; }
+  function renderAthHist() {
+    var body = $("athRows"); body.textContent = ""; athCtl = []; athCur = -1;
+    var colspan = "8", d = state.athHist;
+    var note = function (t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: colspan, "class": "mute" }, t)); body.appendChild(tr); };
+    $("athNote").textContent = "";
+    if (d === undefined || d === null) { loadAthHist(); $("athCount").textContent = ""; note("Loading the history..."); return; }
+    if (!d) { $("athCount").textContent = ""; note("Not built yet - the history arrives with the next Price action build."); return; }
+    var C = { s: 0, pb: 1, ds: 2, nh: 3, vr: 4, mom: 5, so: 6, f5: 7, f20: 8 }, last = d.dates.length - 1;
+    var dt = $("athDate"); dt.min = dayIso(d.dates[0]); dt.max = dayIso(d.dates[last]);
+    if (!state.athDate) state.athDate = dayIso(d.dates[Math.max(0, last - 25)]);                  // a date whose next 20 sessions are known
+    var di = athDateIdx(d, state.athDate); if (di < 0) di = 0;
+    dt.value = dayIso(d.dates[di]); $("athPrev").disabled = di <= 0; $("athNext").disabled = di >= last;
+    var fo = {}; d.fo.forEach(function (x) { fo[x] = true; });
+    var lim = Math.min(parseFloat(state.athNear), d.near_pct);
+    var pass = function (r) { return r[C.pb] >= -lim && (!state.athFo || fo[d.symbols[r[C.s]]]) && (!state.athNew || r[C.nh] === 1) && (state.athSec !== "yes" || r[C.so] === 1); };
+    var rows = d.rows[di].filter(pass);
+    var nul = function (v, dflt) { return v === null || v === undefined ? dflt : v; };
+    var key = { near: function (r) { return -r[C.pb]; }, days: function (r) { return r[C.ds]; }, vr: function (r) { return -nul(r[C.vr], -1); }, mom: function (r) { return -r[C.mom]; }, r3m: function (r) { return -r[C.pb]; }, f20: function (r) { return -nul(r[C.f20], -999); } }[state.athSort];
+    rows.sort(function (a, b) { return key(a) - key(b) || (d.symbols[a[C.s]] < d.symbols[b[C.s]] ? -1 : 1); });
+    var stat = function (list, k) { var v = list.map(function (r) { return r[k]; }).filter(function (x) { return x !== null && x !== undefined; }); return { n: v.length, avg: v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null, up: v.length ? v.filter(function (x) { return x > 0; }).length / v.length * 100 : null }; };
+    var s5 = stat(rows, C.f5), s20 = stat(rows, C.f20), b = d.base[di];
+    var line = function (st, base, name) { return st.n ? name + ": " + athSigned(st.avg) + " on average, " + st.up.toFixed(0) + "% rose" + (base !== null && base !== undefined ? " (every stock that day: " + athSigned(base) + ")" : "") + " \u00B7 " : name + ": not known yet \u00B7 "; };
+    var tot = { n: 0, sum: 0, up: 0, base: 0, nn: 0 };                                          // the same filters over every date: what these picks did on average against the market
+    d.rows.forEach(function (list, k) { list.forEach(function (r) { if (!pass(r) || r[C.f20] === null || d.base[k][1] === null) return; tot.n++; tot.sum += r[C.f20]; tot.base += d.base[k][1]; if (r[C.f20] > 0) tot.up++; }); });
+    $("athCount").textContent = "as of the " + shortDate(dayIso(d.dates[di])) + " " + dayIso(d.dates[di]).slice(2, 4) + " close \u00B7 " + rows.length + " stocks within " + lim + "% of their high at that time";
+    $("athNote").textContent = "What these stocks did next. " + line(s5, b[0], "Next 5 sessions") + line(s20, b[1], "Next 20 sessions") + "Every close is that day's close, so a buy at the next open would differ a little. Across all " + d.dates.length.toLocaleString("en-IN") + " dates with the filters above: " +
+      (tot.n ? tot.n.toLocaleString("en-IN") + " picks, next 20 sessions " + athSigned(tot.sum / tot.n) + " on average and " + (tot.up / tot.n * 100).toFixed(0) + "% rose, against " + athSigned(tot.base / tot.n) + " for every stock on the same dates (the picks overlap: a stock near its high for weeks counts every day)." : "no picks.");
+    if (!rows.length) note("No stock matches these filters on this date.");
+    rows.forEach(function (r, i) {
+      var sym = d.symbols[r[C.s]], tr = el("tr");
+      var cell = function (t, m) { return el("td", m ? { "class": "mute" } : null, t); };
+      var ret = function (v) { return v === null || v === undefined ? cell("-", true) : el("td", { "class": v >= 0 ? "up" : "down" }, athSigned(v)); };
+      tr.appendChild(cell(String(i + 1), true));
+      var st = el("td", { style: "font-weight:700" }, sym); if (fo[sym]) st.appendChild(el("span", { "class": "fo" }, "F&O"));
+      if (r[C.nh] === 1) st.appendChild(el("span", { "class": "fo", title: "That day's high was above every earlier high" }, "NEW HIGH"));
+      if (r[C.mom] >= 0) st.appendChild(el("span", { "class": "fo", title: "Momentum rank " + r[C.mom] + " of 100 that day" }, "M" + r[C.mom]));
+      tr.appendChild(st);
+      var known = r[C.so] >= 0, sector = d.sectors[sym];
+      tr.appendChild(el("td", { "class": known && r[C.so] === 1 ? "up" : "mute", title: known ? (r[C.so] === 1 ? "The sector's equal-weight index was above its own average and that average was rising" : "The sector did not meet the condition") : "Too few stocks in this sector to measure" }, (sector || "-") + (known ? (r[C.so] === 1 ? " \u2713" : " \u2717") : "")));
+      tr.appendChild(el("td", { "class": r[C.pb] >= -0.5 ? "up" : "" }, r[C.pb] >= 0 ? "at the high" : r[C.pb].toFixed(1) + "%"));
+      tr.appendChild(cell(r[C.ds] === 0 ? "that day" : r[C.ds] + (r[C.ds] === 1 ? " session" : " sessions"), r[C.ds] !== 0));
+      tr.appendChild(r[C.vr] !== null ? el("td", r[C.vr] >= 1.5 ? { style: "font-weight:700" } : null, r[C.vr].toFixed(1) + "\u00D7") : cell("-", true));
+      tr.appendChild(ret(r[C.f5])); tr.appendChild(ret(r[C.f20]));
+      body.appendChild(tr);
     });
   }
   /* The period of the moving averages is not shown anywhere on the page (text from older data files is scrubbed too). */
@@ -3083,6 +3155,10 @@
     $(c[0]).addEventListener("change", function (e) { state[c[0]] = e.target[c[1]]; save(); renderSmaSupport(); });
   });
   [["athNear", "value"], ["athSort", "value"], ["athFo", "checked"], ["athNew", "checked"]].forEach(function (c) { $(c[0]).addEventListener("change", function (e) { state[c[0]] = e.target[c[1]]; save(); renderAth(); }); });
+  $("athViewLive").addEventListener("click", function () { state.athView = "live"; save(); renderAth(); });
+  $("athViewHist").addEventListener("click", function () { state.athView = "hist"; save(); loadAthHist(); renderAth(); });
+  $("athDate").addEventListener("change", function (e) { if (e.target.value) { state.athDate = e.target.value; save(); renderAth(); } });
+  [["athPrev", -1], ["athNext", 1]].forEach(function (c) { $(c[0]).addEventListener("click", function () { var d = state.athHist; if (!d) return; var i = athDateIdx(d, state.athDate || dayIso(d.dates[d.dates.length - 1])) + c[1]; if (i < 0 || i >= d.dates.length) return; state.athDate = dayIso(d.dates[i]); save(); renderAth(); }); });
   $("athSec2").addEventListener("change", function (e) { state.athSec = e.target.value; save(); renderAth(); });
   $("ltCap").addEventListener("change", function (e) { var v = parseFloat(e.target.value); state.ltCap = v > 0 ? v : 500000; save(); renderLeaderTrades(); });
   $("ltRisk").addEventListener("change", function (e) { state.ltRisk = e.target.value; save(); renderLeaderTrades(); });

@@ -100,3 +100,58 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
     return {"asof": None if asof is None else asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "universe": len(frames), "near_pct": NEAR_PCT, "history_years": 6, "rows": rows,
             "counts": {"new_high": sum(r["new_high"] for r in rows), "at_high": sum(r["pct_below"] >= -0.5 for r in rows), "within_2": sum(r["pct_below"] >= -2 for r in rows), "within_5": sum(r["pct_below"] >= -5 for r in rows),
                        "within_10": len(rows)}, "stats": stats(frames), "fwd_sessions": FWD}
+
+
+EPOCH = pd.Timestamp("2000-01-01")
+HIST_COLS = ["s", "pb", "ds", "nh", "vr", "mom", "so", "f5", "f20"]
+HIST_FWD = (5, 20)
+HIST_NEAR = 5.0                  # the history lists the stocks within this % of their high (the file stays at a few MB: 5% is about 90,000 rows over 1,200 sessions)
+
+
+def history(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]) -> dict:
+    """The page's backtest view: for every session since a stock had a year of candles, the stocks within HIST_NEAR of their all-time high AS OF THAT SESSION (the highest high up to and including it - nothing
+    looks ahead), with what they did next. `dates` are days since 2000-01-01, `rows[d]` the rows of that date as [symbol index, % under the high (1 decimal), sessions since the high, 1 if that session made a new
+    high, volume ratio, momentum rank (-1 unknown), sector support (1 / 0, -1 too few stocks), return of the next 5 and the next 20 sessions' closes against that session's close (None while it is not yet known)];
+    `base[d]` is the same two returns averaged over every stock that date - what a stock picked at random did."""
+    mrank = sma_support.momentum_rank(frames)
+    flags = sma_support.sector_flags(frames, sectors)
+    by_date: dict[int, list] = {}
+    bsum: dict[int, list] = {}
+    symbols: list[str] = []
+    for symbol, df in frames.items():
+        if df is None or len(df) < MIN_SESSIONS + 2:
+            continue
+        dates = pd.DatetimeIndex(df.index).normalize()
+        H, C = df["high"].to_numpy(float), df["close"].to_numpy(float)
+        V = df["volume"].to_numpy(float) if "volume" in df else np.full(len(df), np.nan)
+        n = len(C)
+        run = np.maximum.accumulate(H)
+        dist = (C / run - 1) * 100
+        rec = np.r_[True, H[1:] >= run[:-1] * 0.99999]                       # a session that matched or beat every earlier high
+        last_rec = np.maximum.accumulate(np.where(rec, np.arange(n), 0))
+        since = np.arange(n) - last_rec
+        fwd = {k: np.r_[(C[k:] / C[:-k] - 1) * 100, np.full(k, np.nan)] for k in HIST_FWD}
+        vbase = pd.Series(V).shift(1).rolling(20).mean().to_numpy()
+        vr = np.where(vbase > 0, V / vbase, np.nan)
+        mr = mrank[symbol].reindex(dates).to_numpy(float) if symbol in mrank else np.full(n, np.nan)
+        sec = sectors.get(symbol)
+        so = flags[sec]["d"].reindex(dates).fillna(False).to_numpy(bool) if sec in flags else None
+        idx = len(symbols)
+        day = (dates - EPOCH).days.to_numpy()
+        for j in range(MIN_SESSIONS, n):
+            d = int(day[j])
+            b = bsum.setdefault(d, [0.0, 0, 0.0, 0])
+            if fwd[5][j] == fwd[5][j]:
+                b[0] += fwd[5][j]; b[1] += 1
+            if fwd[20][j] == fwd[20][j]:
+                b[2] += fwd[20][j]; b[3] += 1
+            if dist[j] < -HIST_NEAR:
+                continue
+            by_date.setdefault(d, []).append([idx, round(float(dist[j]), 1), int(since[j]), int(rec[j] and H[j] >= run[j] * 0.99999), None if vr[j] != vr[j] else round(float(vr[j]), 1),
+                                              -1 if mr[j] != mr[j] else int(round(mr[j] * 100)), -1 if so is None else int(so[j]),
+                                              None if fwd[5][j] != fwd[5][j] else round(float(fwd[5][j]), 1), None if fwd[20][j] != fwd[20][j] else round(float(fwd[20][j]), 1)])
+        symbols.append(symbol)
+    out_dates = sorted(bsum)
+    return {"cols": HIST_COLS, "symbols": symbols, "fo": [s for s in symbols if s in fo], "sectors": {s: sectors.get(s) for s in symbols}, "near_pct": HIST_NEAR, "fwd": list(HIST_FWD),
+            "dates": out_dates, "rows": [sorted(by_date.get(d, []), key=lambda r: (-r[1], r[0])) for d in out_dates],
+            "base": [[None if not bsum[d][1] else round(float(bsum[d][0] / bsum[d][1]), 2), None if not bsum[d][3] else round(float(bsum[d][2] / bsum[d][3]), 2)] for d in out_dates]}

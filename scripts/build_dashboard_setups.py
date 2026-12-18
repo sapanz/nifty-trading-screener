@@ -211,6 +211,9 @@ def main() -> None:
         ath = all_time_high.build(frames, sectors, fo, datetime.now(IST))
         secure.write_json(OUT_DIR / "ath.json", ath)
         logger.info("All-time highs: %d stocks within %.0f%% of their high (%d new highs today)", len(ath["rows"]), ath["near_pct"], ath["counts"]["new_high"])
+        ath_hist = all_time_high.history(frames, sectors, fo)                 # the same list for every past session, with what each stock did next: the page's date picker
+        secure.write_json(OUT_DIR / "ath_hist.json", ath_hist)
+        logger.info("All-time highs history: %d sessions, %d rows", len(ath_hist["dates"]), sum(len(r) for r in ath_hist["rows"]))
     except Exception as exc:  # noqa: BLE001
         logger.warning("All-time highs list failed: %s", exc)
     try:                                                                  # the Swing tab's "High-range leader trades": every day's leaders traded by the Momentum rules, with entries, exits and what is held now
