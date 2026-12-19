@@ -137,3 +137,10 @@ def test_the_page_has_the_backtest_view_with_a_date_picker_and_the_build_publish
         assert needle in p, needle
     s = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
     assert 'OUT_DIR / "ath_hist.json"' in s and "all_time_high.history(" in s
+
+
+def test_the_section_has_a_copy_button_that_lists_the_shown_stocks_in_the_fyers_format():
+    p = _page()
+    for needle in ('id="athCopy"', "Copy for FYERS", 'function fyersList(syms) { return syms.map(function (x) { return "NSE:" + x + "-EQ"; }).join(","); }', "function copyText(text)",
+                   "state.athShown = rows.map(function (r) { return r.symbol; });", "state.athShown = rows.map(function (r) { return d.symbols[r[C.s]]; });", "state.athShown = sets.map(function (r) { return r.symbol; });"):
+        assert needle in p, needle

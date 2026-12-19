@@ -314,6 +314,8 @@
         <button type="button" id="athViewHist" aria-pressed="false">Backtest: pick a date</button>
         <button type="button" id="athViewStrat" aria-pressed="false">Breakout strategy</button>
       </div>
+      <div class="mode" role="group" aria-label="Copy the list"><button type="button" id="athCopy" title="Copies the stocks listed below (with your filters) as NSE:SYMBOL-EQ, comma separated - the FYERS symbol format - to paste into a FYERS watchlist">Copy for FYERS</button></div>
+      <span id="athCopyMsg" class="mute"></span>
       <span class="athHist" hidden>
         <label>Date <input type="date" id="athDate" aria-label="The session to look at"></label>
         <span class="mode" role="group" aria-label="Step through the days"><button type="button" id="athPrev" title="The trading day before">&#9664; Previous day</button><button type="button" id="athNext" title="The next trading day">Next day &#9654;</button></span>
@@ -1959,6 +1961,15 @@
     });
   }
 
+  /* FYERS symbols: NSE:SYMBOL-EQ for an NSE cash stock, comma separated (the stock list in the order shown). */
+  function fyersList(syms) { return syms.map(function (x) { return "NSE:" + x + "-EQ"; }).join(","); }
+  function copyText(text) {                                           // the clipboard API where the page is allowed to use it, else a hidden text box and the old copy command
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (ok, fail) {
+      var t = el("textarea", { style: "position:fixed;left:-9999px;top:0" }); t.value = text; document.body.appendChild(t); t.select();
+      try { if (document.execCommand("copy")) ok(); else fail(new Error("copy refused")); } catch (e) { fail(e); } finally { t.remove(); }
+    });
+  }
   /* ---------- the All-time highs section (ath.json): stocks at or near the highest high of the history held, with a chart per stock and what the history says about buying them ---------- */
   var athCur = -1, athCtl = [];
   function athGo(from, step) { var to = from + step; if (to < 0 || to >= athCtl.length) return; athCtl[from].hide(); athCtl[to].show(); athCtl[to].tr.scrollIntoView({ block: "center" }); }
@@ -2002,6 +2013,7 @@
     $("athStatBox").hidden = histView;
     $("athNear").value = String(state.athNear); $("athSort").value = state.athSort; $("athFo").checked = !!state.athFo; $("athNew").checked = !!state.athNew; $("athSec2").value = state.athSec === "yes" ? "yes" : "any";
     if (histView) { renderAthHist(); return; }
+    state.athShown = [];
     var body = $("athRows"), sb = $("athStatRows"); body.textContent = ""; sb.textContent = ""; athCtl = []; athCur = -1;
     var d = state.ath, colspan = "10";
     var note = function (t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: colspan, "class": "mute" }, t)); body.appendChild(tr); };
@@ -2010,6 +2022,7 @@
     var rows = d.rows.filter(function (r) { return r.pct_below >= -lim && (!state.athFo || r.fo) && (!state.athNew || r.new_high) && (state.athSec !== "yes" || r.sector_ok); });
     var key = { near: function (r) { return -r.pct_below; }, days: function (r) { return r.days_since; }, vr: function (r) { return -(r.vr === null ? -1 : r.vr); }, mom: function (r) { return -(r.mom === null ? -1 : r.mom); }, r3m: function (r) { return -(r.r3m === null ? -999 : r.r3m); }, f20: function (r) { return -(r.r3m === null ? -999 : r.r3m); } }[state.athSort];
     rows.sort(function (a, b) { return key(a) - key(b) || (a.symbol < b.symbol ? -1 : 1); });
+    state.athShown = rows.map(function (r) { return r.symbol; });
     var cn = d.counts || {};
     $("athCount").textContent = "as of the " + shortDate(d.asof) + " close \u00B7 " + rows.length + " stocks within " + lim + "% \u00B7 " + (cn.new_high || 0) + " made a new high that day";
     $("athNote").textContent = "\"All-time\" means the highest high in the last " + d.history_years + " years of daily candles that the dashboard holds (" + d.universe + " stocks): a stock whose real peak is older than that can show here although it is still below it. Stocks at a high are not a buy by themselves - the table at the bottom shows what such stocks did next in the past.";
@@ -2063,6 +2076,7 @@
   }
   function athSigned(v) { return (v > 0 ? "+" : "") + v.toFixed(1) + "%"; }
   function renderAthHist() {
+    state.athShown = [];
     var body = $("athRows"); body.textContent = ""; athCtl = []; athCur = -1;
     var colspan = "8", d = state.athHist;
     var note = function (t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: colspan, "class": "mute" }, t)); body.appendChild(tr); };
@@ -2081,6 +2095,7 @@
     var nul = function (v, dflt) { return v === null || v === undefined ? dflt : v; };
     var key = { near: function (r) { return -r[C.pb]; }, days: function (r) { return r[C.ds]; }, vr: function (r) { return -nul(r[C.vr], -1); }, mom: function (r) { return -r[C.mom]; }, r3m: function (r) { return -r[C.pb]; }, f20: function (r) { return -nul(r[C.f20], -999); } }[state.athSort];
     rows.sort(function (a, b) { return key(a) - key(b) || (d.symbols[a[C.s]] < d.symbols[b[C.s]] ? -1 : 1); });
+    state.athShown = rows.map(function (r) { return d.symbols[r[C.s]]; });
     var stat = function (list, k) { var v = list.map(function (r) { return r[k]; }).filter(function (x) { return x !== null && x !== undefined; }); return { n: v.length, avg: v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null, up: v.length ? v.filter(function (x) { return x > 0; }).length / v.length * 100 : null }; };
     var s5 = stat(rows, C.f5), s20 = stat(rows, C.f20), b = d.base[di];
     var line = function (st, base, name) { return st.n ? name + ": " + athSigned(st.avg) + " on average, " + st.up.toFixed(0) + "% rose" + (base !== null && base !== undefined ? " (every stock that day: " + athSigned(base) + ")" : "") + " \u00B7 " : name + ": not known yet \u00B7 "; };
@@ -2169,6 +2184,7 @@
     tr.addEventListener("click", toggle); tr.addEventListener("keydown", function (e) { if (e.key === "Enter") toggle(); });
   }
   function renderAthb() {
+    state.athShown = [];
     var d = state.athb, cell = function (t, m) { return el("td", m ? { "class": "mute" } : null, t); };
     var pc = function (v, dg) { return el("td", { "class": cls(v) }, (v > 0 ? "+" : "") + v.toFixed(dg === undefined ? 1 : dg) + "%"); };
     var dd = function (n) { var t = dayIso(n); return shortDate(t) + " " + t.slice(2, 4); };
@@ -2188,6 +2204,7 @@
       " Backtest (" + rows.length.toLocaleString("en-IN") + " trades, the open ones at the last close): average " + (avg(rows) > 0 ? "+" : "") + avg(rows).toFixed(1) + "% a trade, " + (rows.filter(function (r) { return r[ATHB.pct] > 0; }).length / Math.max(1, rows.length) * 100).toFixed(0) + "% ended in profit; one stock is bought once until it is sold. Wide stops (about 18% on average), long holds (about 6 months) and today's surviving stocks: read the past trades below before trusting it.";
     // ready to break out
     var sets = d.setups.filter(function (r) { return (!state.athbSecOnly || r.sector_ok) && (!state.athbFo || r.fo); });
+    state.athShown = sets.map(function (r) { return r.symbol; });
     $("athbSetCount").textContent = sets.length + (d.market_ok ? "" : " \u00B7 market gate OFF: watch only");
     if (!sets.length) note("athbSetRows", "9", "No stock is set up right now" + (state.athbSecOnly ? " with sector support." : "."));
     sets.forEach(function (r, i) {
@@ -3323,6 +3340,14 @@
     $(c[0]).addEventListener("change", function (e) { state[c[0]] = e.target[c[1]]; save(); renderSmaSupport(); });
   });
   [["athNear", "value"], ["athSort", "value"], ["athFo", "checked"], ["athNew", "checked"]].forEach(function (c) { $(c[0]).addEventListener("change", function (e) { state[c[0]] = e.target[c[1]]; save(); renderAth(); }); });
+  $("athCopy").addEventListener("click", function () {
+    var syms = (state.athShown || []).filter(function (x, i, a) { return a.indexOf(x) === i; }), msg = $("athCopyMsg");
+    if (!syms.length) { msg.textContent = "Nothing listed to copy."; return; }
+    var text = fyersList(syms);
+    copyText(text).then(function () { msg.textContent = "Copied " + syms.length + " stocks for FYERS (" + text.slice(0, 40) + (text.length > 40 ? "…" : "") + ")"; })
+      .catch(function () { msg.textContent = ""; window.prompt("Copy this list (Ctrl+C) and paste it into FYERS:", text); });
+    setTimeout(function () { msg.textContent = ""; }, 6000);
+  });
   $("athViewLive").addEventListener("click", function () { state.athView = "live"; save(); renderAth(); });
   $("athViewHist").addEventListener("click", function () { state.athView = "hist"; save(); loadAthHist(); renderAth(); });
   $("athViewStrat").addEventListener("click", function () { state.athView = "strat"; save(); loadAthb(); renderAth(); });

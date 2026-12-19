@@ -1008,6 +1008,8 @@ candles, so a stock whose real peak is older than that can show here although it
     tick the trades were weaker (2024-26 negative every year). The tested alternatives: a 4 x ATR chandelier stop +5.9% a trade; an intraday stop at the 30-week line +22.5%; the dashboard's multi-year
     breakout with the same exit +21.1% on only 152 trades. Caveats: one year (2023) carries much of it, the stops are wide (5% of trades lost 21%+), holds are about six months and the stocks are today's
     survivors.
+* **Copy for FYERS**: the button next to the view buttons copies the stocks listed in the current view (with its filters; in the Breakout strategy view the Ready to break out list) as
+  `NSE:SYMBOL-EQ`, comma separated, to paste into a FYERS watchlist. Where the browser blocks the clipboard a box shows the text to copy by hand.
 * Built by `signals/all_time_high.py` and published as `ath.json` by the Price action build (a failure there does not stop the other files).
 
 ### High-range leader trades (Swing tab, under Movers)
