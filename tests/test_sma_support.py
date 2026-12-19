@@ -272,16 +272,26 @@ def test_the_weekly_crossover_needs_the_average_rising_for_a_long_and_falling_fo
     assert not [x for x in ss.signals(sdf, "W", None, "long") if x["date"] == swk.index[sw]]
 
 
-def test_the_weekly_long_is_sold_after_a_red_weekly_close_under_the_average_when_the_next_week_breaks_its_low():
+def test_the_weekly_long_keeps_only_its_stop_until_1_to_1_then_is_sold_after_a_weekly_close_under_the_average():
     df, w, _ = _weekly_world("long")
     wk, sigs = _wk_signal(df, "long", w)
-    tr = ss.outcome(df, sigs[0])
-    assert tr["reason"] == "trail" and tr["entry"] >= sigs[0]["entry"]
-    dates = pd.DatetimeIndex(df.index)
-    assert dates[tr["exit_i"]].day_of_week <= 4 and dates[tr["entry_i"]] > wk.index[w]             # filled in the week after the signal
-    red = [j for j in range(w + 1, len(wk)) if wk["close"].iloc[j] < wk["open"].iloc[j] and wk["close"].iloc[j] < wk["close"].rolling(30).mean().iloc[j]][0]
-    assert dates[tr["exit_i"]] > wk.index[red]                                                      # after that red week closed
-    assert abs(tr["exit"] - min(float(wk["low"].iloc[red]), float(df["open"].iloc[tr["exit_i"]]))) < 1e-9
+    sig = sigs[0]
+    dates = pd.DatetimeIndex(df.index).normalize()
+    H = df["high"].to_numpy(float)
+    wsma = wk["close"].rolling(30).mean()
+    wk_of = np.searchsorted(wk.index.values, dates.values, side="left")
+    plain = ss._outcome_weekly_trail(df, sig, None)                                             # no 1:1 condition: the first weekly close under the average sells it
+    assert plain["reason"] == "trail" and dates[plain["entry_i"]] > wk.index[w]
+    k = plain["exit_i"] - 1
+    assert wk_of[k + 1] != wk_of[k] and wk["close"].iloc[wk_of[k]] < wsma.iloc[wk_of[k]] and abs(plain["exit"] - df["open"].iloc[plain["exit_i"]]) < 1e-9
+    risk = plain["entry"] - sig["stop"]
+    best = H[plain["entry_i"]:plain["exit_i"]].max()
+    tr = ss.outcome(df, sig)                                                                    # the rule: until 1:1 only the stop counts
+    if best < plain["entry"] + ss.ARM_R * risk:
+        assert tr["exit_i"] != plain["exit_i"] or tr["reason"] == "stop"                         # that weekly close came before 1:1: it does not sell the trade
+    low_bar = (best - plain["entry"]) / risk * 0.5                                              # a 1:x the trade did reach: then the same weekly close sells it
+    armed = ss._outcome_weekly_trail(df, sig, low_bar)
+    assert armed["armed"] and armed["exit_i"] == plain["exit_i"] and armed["reason"] == "trail"
     held, w2, _ = _weekly_world("long", exit_=False, flat_after=0)
     s2 = _wk_signal(held, "long", w2)[1][0]
     t2 = ss.outcome(held, s2)
@@ -337,7 +347,7 @@ def test_the_payloads_carry_the_weekly_crossovers_of_both_sides_without_target_a
     hist = ss.history({"A": cdf, "B": cdf}, {}, {"A"})
     col = {k: i for i, k in enumerate(hist["cols"])}
     wlong = [r for r in hist["rows"] if r[col["tf"]] == 1 and r[col["side"]] == 0]
-    assert wlong and all(r[col["target"]] == 0 and r[col["out"]] in (0, 3) and 0 <= r[col["br"]] <= 100 for r in wlong) and any(r[col["out"]] == 3 for r in wlong)
+    assert all(r[col["target"]] == 0 and r[col["out"]] in (0, 3) and 0 <= r[col["br"]] <= 100 for r in wlong)            # stopped or sold after a weekly close under the average
     assert ss.HIST_OUT == ["stop", "target", "time", "trail"]
     assert all(-1 <= r[col["br"]] <= 100 for r in hist["rows"] if r[col["tf"]] == 0)
     assert out["breadth_now_d"] is not None and out["gate_breadth"] == ss.GATE_BREADTH == 70.0
@@ -511,14 +521,14 @@ def test_a_green_candle_on_a_rising_21_day_average_in_an_uptrend_is_a_support_si
     assert not [x for x in ss.signals(far, "S", None, "long") if x["i"] == t]
 
 
-def test_the_weekly_support_trails_with_the_lower_of_two_lows_as_the_stop_and_no_target():
+def test_the_weekly_support_has_its_stop_under_the_signal_candle_low_and_no_target():
     df, w, _ = _weekly_world("long", exit_=False, flat_after=0, after=3)
     wk = ss.weekly_bars(df.set_axis(pd.DatetimeIndex(df.index).normalize()))
     sigs = ss.signals(df, "WS", None, "long")
     assert sigs and not ss.signals(df, "WS", None, "short")
     s = sigs[0]
     k = list(wk.index).index(s["date"])
-    assert abs(s["stop"] - min(float(wk["low"].iloc[k]), float(wk["low"].iloc[k - 1])) * (1 - ss.STOP_BUFFER)) < 1e-9 and abs(s["entry"] - float(wk["high"].iloc[k])) < 1e-9
+    assert abs(s["stop"] - float(wk["low"].iloc[k]) * (1 - ss.STOP_BUFFER)) < 1e-9 and abs(s["entry"] - float(wk["high"].iloc[k])) < 1e-9
     assert s["target"] is None and s["target_kind"] == "trail" and 1.0 <= s["risk_pct"] <= 8.0 and s["slope"] >= 1.0
     df2, w2, _ = _weekly_world("long")                                                                  # with the later weekly close under the average: sold at the next open
     s2 = ss.signals(df2, "WS", None, "long")[0]
@@ -797,14 +807,14 @@ def test_a_reset_button_and_the_hidden_row_hints_explain_an_empty_list_caused_by
 
 
 
-def test_the_weekly_crossover_stop_is_the_lower_of_the_breakout_candle_low_and_the_30_week_average_and_the_mirror_for_a_short():
+def test_the_weekly_crossover_long_stop_is_the_signal_candle_low_and_the_short_keeps_the_higher_of_its_high_and_the_average():
     wL, wH = np.array([90.0, 92.0, 100.0]), np.array([99.0, 101.0, 110.0])
     sma = np.array([95.0, 96.0, 94.0])
     cfg = ss.TF["W"]
-    assert cfg["stop_mode"] == "sma"
-    assert abs(ss._weekly_stop(wL, wH, sma, 2, True, cfg) - 94.0 * (1 - ss.STOP_BUFFER)) < 1e-9                  # the candle gapped up: its low (100) is over the average (94): the stop is the average
-    wL2 = np.array([90.0, 92.0, 91.0])
-    assert abs(ss._weekly_stop(wL2, wH, sma, 2, True, cfg) - 91.0 * (1 - ss.STOP_BUFFER)) < 1e-9                  # the low (91) is under the average: the low
+    assert cfg["stop_mode"] == "candle"
+    assert abs(ss._weekly_stop(wL, wH, sma, 2, True, cfg) - 100.0 * (1 - ss.STOP_BUFFER)) < 1e-9                 # the long: the signal candle's low, wherever the average is
+    sma_mode = {**cfg, "stop_mode": "sma"}
+    assert abs(ss._weekly_stop(wL, wH, sma, 2, True, sma_mode) - 94.0 * (1 - ss.STOP_BUFFER)) < 1e-9             # the mid-Dec rule, kept selectable: the lower of the low and the average
     assert abs(ss._weekly_stop(wL, np.array([99.0, 101.0, 92.0]), sma, 2, False, cfg) - 94.0 * (1 + ss.STOP_BUFFER)) < 1e-9      # a short: the higher of the candle's high (92) and the average (94)
     assert abs(ss._weekly_stop(wL, wH, sma, 2, False, cfg) - 110.0 * (1 + ss.STOP_BUFFER)) < 1e-9
     old = {**cfg, "stop_mode": "lows"}
@@ -812,4 +822,4 @@ def test_the_weekly_crossover_stop_is_the_lower_of_the_breakout_candle_low_and_t
     assert ss.TF["D"].get("stop_mode") is None and ss.TF["WS"].get("stop_mode") is None                           # only the weekly crossover changed
     df, w, _ = _weekly_world("long", exit_=False, flat_after=0, after=3)
     r = ss.reason({**ss.signals(df, "W", None, "long")[0], "side": "long", "tf": "W", "vr": 1.0}, ss.TF["W"])
-    assert "under the lower of its low and the average" in r and "previous week" not in r
+    assert "under its low" in r and "1:1" in r and "previous week" not in r

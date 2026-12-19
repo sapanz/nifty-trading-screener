@@ -882,6 +882,21 @@ The Price action build (`scripts/build_dashboard_setups.py`) takes its universe 
 
 ### Moving average crossover - daily and weekly, bullish and bearish (Swing tab)
 
+**Weekly lists, your stop and exit (late Dec 2026).** The **weekly crossover (long)** and the **weekly support** now share one exit: the stop is 0.1% under the **signal candle's low** (the weekly
+crossover's was the lower of that low and the 30-week average; the weekly support's the lower of the last two weekly lows), and **until the trade has reached 1:1 only that stop counts**; from then
+on it is sold at the next Monday's open after the first **weekly close under the 30-week average** (`ARM_R`, `_outcome_weekly_trail`). The weekly crossover short is unchanged. Research
+(748 stocks, 2021-26, 0.10% costs, closed trades), old rule vs new:
+
+| List | Old | New (your rule) | Breakeven at 1:1 as well |
+|---|---|---|---|
+| Weekly support, all | +5.82% a trade, +1.10R, 28% won (2,916) | +5.92%, +1.31R, 28% won (2,911) | +4.36%, +0.94R |
+| Weekly support, quality | +5.84%, +1.02R (405) | +5.87%, +1.16R | +4.21%, +0.83R |
+| Weekly crossover, all | +9.80%, +1.25R, 26% won (2,291) | +9.16%, +1.21R, 32% won (2,280) | +7.29%, +0.97R |
+| Weekly crossover, quality | +14.07%, +1.36R (283) | +13.51%, +1.33R | +10.46%, +1.02R |
+
+About the same: slightly better per unit of risk for the support list (the stop is closer), slightly less per trade for the crossover; more trades end at the stop (about 60% / 50%) because
+the weekly-close exit no longer cuts a trade before 1:1. Moving the stop to breakeven at 1:1 was worse for both and is not used.
+
 > **Current rules (Dec 2026) - all four lists are crossovers.** The weekly bullish list and both bearish lists used to be the older "support / resistance" rules described further down (a candle *on* a rising or falling average, with a target). That was a mistake: the page now shows the **crossover** on every list, long and short, daily and weekly. The older paragraphs below are kept as research history only.
 > - **Daily long:** a green candle closes above the 21-day average after a close at or under it; buy above its high next session only; stop = its low (0.1% under); no target; sold when a RED candle closes under the average and the next session trades under that candle's low.
 > - **Weekly long:** the same on weekly candles with the 30-week average, which must be **rising** (above where it was 4 weeks earlier; the bearish weekly list needs it falling); buy above the signal week's high during the next week; stop = the **lower of that week's low and the 30-week average** (0.1% under; changed Dec 2026 at your request - it was the lower of that week's low and the previous week's low; the weekly short mirrors it with the higher of the high and the average; the weekly *support* list keeps its own rule); sold after a red weekly candle that closes under the average once the next week trades under its low. **Backtest of the change** (same universe and costs, rising-average rule on): all setups +10.13% a trade (PF 3.09, **+1.33R**, median risk 8.0%) against +11.35% (PF 3.31, +1.20R, median risk 9.9%) with the old stop; quality setups +15.06% (PF 4.34, **+1.52R**, 251 trades; 2024-26 +9.16%) against +16.07% (PF 4.63, +1.29R; 2024-26 +10.60%). The stop is tighter than the old one in 71% of setups (the 30-week average usually sits above the previous week's low), so each trade risks less and wins a little less in percent but more per unit of risk.
