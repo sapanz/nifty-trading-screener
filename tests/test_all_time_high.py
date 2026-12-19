@@ -76,7 +76,7 @@ def test_the_page_has_the_section_in_the_swing_tab_with_filters_chart_navigation
 def test_the_build_script_publishes_ath_json_and_a_failure_does_not_stop_the_rest():
     s = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
     a = s.index("all_time_high.build(")
-    assert 'OUT_DIR / "ath.json"' in s[a:a + 400] and "except Exception" in s[a:a + 800] and "all_time_high" in s.split("\n")[26]
+    assert 'OUT_DIR / "ath.json"' in s[a:a + 400] and "except Exception" in s[a:a + 1600] and "all_time_high" in s.split("\n")[26]
 
 
 def test_ath_context_gives_the_close_under_the_running_high_and_the_sessions_since_it_and_nothing_for_a_young_stock():

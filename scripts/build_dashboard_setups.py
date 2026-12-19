@@ -24,7 +24,7 @@ import time  # noqa: E402
 
 import requests  # noqa: E402
 
-from signals import all_time_high, config, data, forward_log, leader_trades, macro, news, nse_events, peers, price_action, price_action_board, price_action_model, runtime, secure, sma_support, universe, value_universe  # noqa: E402
+from signals import all_time_high, ath_breakout, config, data, forward_log, leader_trades, macro, news, nse_events, peers, price_action, price_action_board, price_action_model, runtime, secure, sma_support, universe, value_universe  # noqa: E402
 from signals.publish import publish_directory  # noqa: E402
 from signals.upstox_client import UpstoxClient  # noqa: E402
 
@@ -214,6 +214,9 @@ def main() -> None:
         ath_hist = all_time_high.history(frames, sectors, fo)                 # the same list for every past session, with what each stock did next: the page's date picker
         secure.write_json(OUT_DIR / "ath_hist.json", ath_hist)
         logger.info("All-time highs history: %d sessions, %d rows", len(ath_hist["dates"]), sum(len(r) for r in ath_hist["rows"]))
+        athb = ath_breakout.build(frames, sectors, fo, datetime.now(IST))           # the breakout strategy on those stocks: setups, held trades and every past trade
+        secure.write_json(OUT_DIR / "ath_breakout.json", athb)
+        logger.info("All-time-high breakout: %d setups, %d held, %d trades", len(athb["setups"]), len(athb["held"]), len(athb["rows"]))
     except Exception as exc:  # noqa: BLE001
         logger.warning("All-time highs list failed: %s", exc)
     try:                                                                  # the Swing tab's "High-range leader trades": every day's leaders traded by the Momentum rules, with entries, exits and what is held now

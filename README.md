@@ -995,6 +995,19 @@ candles, so a stock whose real peak is older than that can show here although it
   The banner gives the average and the share that rose for the listed stocks against every stock that day, and - for the filters you have set - the same over all ~1,200 sessions (about 80,000 picks;
   picks overlap, a stock near its high for weeks counts every day). The first year of the history has no high yet, so the dates start a year in. Built by `all_time_high.history()` into `ath_hist.json`
   (about 3 MB, loaded only when the Backtest button is pressed). No chart in this view: the data holds no candles for past dates.
+* **Breakout strategy (third button, Dec 2026)** - `signals/ath_breakout.py`, published as `ath_breakout.json`:
+  * **Setup** (at the close): within 10% of the all-time high, that high at least 20 sessions old (a base), the sector supported (same tick as above) and the market broad (at least 60% of the universe above
+    its own 50-day average).
+  * **Entry**: the next session, a buy-stop 0.1% above the old high (or the open when it opens above).
+  * **Exit / stop**: the next open after a **weekly close under the 30-week average**. That line is the stop, so the risk is the distance to it (median about 18%) - size the position from it.
+  * One position per stock. The view lists **Ready to break out** (buy-stop level, distance, exit line, risk if filled; "Sector support only" on by default), **In the trade** (entry, P&L, today's exit line,
+    cushion, a warning when the close is under this week's line) and **Past trades** (year / result / sort / show, a result line with the by-year averages), each with a chart (candles, the old high, the
+    entry, the exit and the 30-week line).
+  * **Backtest** (research universe, 748 stocks, Dec 2021 - Nov 2026, 0.10% costs, open trades at the last close): 1,009 trades, average +29.7% a trade, 55% ended in profit, median +2.7%, held about
+    137 sessions; by year of the breakout 2022 +12.4%, 2023 +70.5%, 2024 +3.7%, 2025 +21.1%, 2026 +10.2%. Closed trades only: 2025 +6.6%, 2026 -4.2% (the winners are still open). Without the sector
+    tick the trades were weaker (2024-26 negative every year). The tested alternatives: a 4 x ATR chandelier stop +5.9% a trade; an intraday stop at the 30-week line +22.5%; the dashboard's multi-year
+    breakout with the same exit +21.1% on only 152 trades. Caveats: one year (2023) carries much of it, the stops are wide (5% of trades lost 21%+), holds are about six months and the stocks are today's
+    survivors.
 * Built by `signals/all_time_high.py` and published as `ath.json` by the Price action build (a failure there does not stop the other files).
 
 ### High-range leader trades (Swing tab, under Movers)

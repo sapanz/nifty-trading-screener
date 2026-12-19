@@ -635,7 +635,7 @@ def test_sector_support_is_a_filter_and_a_column_in_both_views_and_off_by_defaul
     for needle in ('id="smaSec"', '<option value="any">Any</option><option value="yes">Required</option>', 'state.smaSec !== "yes" || r.sector_ok', 'state.smaSec !== "yes" || r[C.sec] === 1', 'smaSec: "any"', "smaSec: state.smaSec",
                    '["smaSec", "value"]', '>Sector</th>', "d.sectors[sym]", "r.sector_known"):
         assert needle in html, needle
-    assert html.count('>Sector</th>') == 4                                                        # in the live table, the backtest table, the all-time highs table and the leader trades' new-leaders table
+    assert html.count('>Sector</th>') == 6                                                        # in the live table, the backtest table, the all-time highs table, the leader trades' new-leaders table and the two breakout strategy tables
     from datetime import datetime
     df, t = _cross_world(n=301, t=300)
     sectors = {"A": "Up", "B": "Up", "C": "Up"}
