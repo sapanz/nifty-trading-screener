@@ -24,7 +24,7 @@ import time  # noqa: E402
 
 import requests  # noqa: E402
 
-from signals import all_time_high, ath_breakout, config, data, forward_log, leader_trades, macro, news, nse_events, peers, price_action, price_action_board, price_action_model, runtime, secure, sma_support, universe, value_universe  # noqa: E402
+from signals import all_time_high, ath_breakout, config, data, forward_log, leader_trades, macro, news, nse_events, peers, price_action, price_action_board, price_action_model, runtime, secure, sma_support, stock_list, universe, value_universe  # noqa: E402
 from signals.publish import publish_directory  # noqa: E402
 from signals.upstox_client import UpstoxClient  # noqa: E402
 
@@ -207,6 +207,12 @@ def main() -> None:
         logger.info("SMA support backtest: %d trades in %d stocks", len(past_sma["rows"]), len(past_sma["symbols"]))
     except Exception as exc:  # noqa: BLE001
         logger.warning("SMA support list failed: %s", exc)
+    try:                                                                  # the "Stocks" tab: every stock of the universe with the facts it filters on (signals/stock_list.py)
+        stocks = stock_list.build(frames, sectors, fo, datetime.now(IST), mcap_min)
+        secure.write_json(OUT_DIR / "stocks.json", stocks)
+        logger.info("Stocks list: %d stocks", stocks["count"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Stocks list failed: %s", exc)
     try:                                                                  # the Swing tab's "All-time highs" section (signals/all_time_high.py); a failure here must not stop the rest
         ath = all_time_high.build(frames, sectors, fo, datetime.now(IST))
         secure.write_json(OUT_DIR / "ath.json", ath)
