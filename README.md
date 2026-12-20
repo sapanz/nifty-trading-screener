@@ -1073,7 +1073,11 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
 
 The view shows today's orders (buy above, stop, risk, **shares for your capital**, volume of the signal day - not used by the rules: the research candles had no volume), the positions
 held (20-day EMA and a "sell at the next open" warning), Copy for FYERS, and a Backtest: every trade of the rules (filters, charts) and the trades run as **one account** (marked to market,
-after costs, the borrowed part at 15% a year) with a month-by-month grid. Because the account result depends on which trades get the slots on busy days, the build re-runs it 10 times with
+after costs, the borrowed part at 15% a year) with a month-by-month grid. **Charts (Dec 2026)**: every order opens with its chart (Hide charts / Show charts), the positions held have Open all charts, and every past trade has one on a click. The chart draws the
+setup - the gap day and the 60-day high (Power Gap), the 5-session flag and the 10-day EMA (momentum burst), the 10-session base and the wider range before it with the 50- and 200-day averages
+(tight base) - plus the 20-day EMA exit line, the buy, the stop and the exit, and a sentence under it says in numbers why the stock qualified and how the trade ended. The Backtest view draws the
+account's equity (100 at the start, month ends) against the equal-weight market and the drawdown under it.
+Because the account result depends on which trades get the slots on busy days, the build re-runs it 10 times with
 the ties in other orders and shows the median and the range.
 
 Research (750 stocks, Jan 2022 - Dec 2026, published candles): Power Gap +36% a year (range +34 to +36%), worst drawdown -12.6%, every year positive (2022 +7.6%, 2023 +76%, 2024 +45%,

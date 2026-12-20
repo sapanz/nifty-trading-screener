@@ -85,3 +85,10 @@ def test_the_page_has_the_book_first_in_the_swing_tab_with_the_four_strategies()
         assert needle in p, needle
     b = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
     assert "momentum_book.build(frames, sectors, fo" in b and 'OUT_DIR / "momentum_book.json"' in b and "momentum_book.extra_trades(" in b
+
+
+def test_the_charts_explain_the_setup_and_open_by_default_for_todays_orders():
+    p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ("function bkEquityChart(P0)", 'id="bkEquity"', 'id="bkChartsBtn"', 'id="bkHeldAll"', "if (state.bkCharts !== false) oc.show();", "return { svg: svg, why: why };",
+                   '"Gap day +"', '"Flag "', '"Base "', '"Earlier range "', "60-day high", "position:sticky;left:0;width:"):
+        assert needle in p, needle

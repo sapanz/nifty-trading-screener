@@ -271,6 +271,12 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
             v["portfolio"]["robust"] = {"runs": len(runs), "cagr_median": round(float(np.median(r[:, 0])), 1), "cagr_min": round(float(r[:, 0].min()), 1), "cagr_max": round(float(r[:, 0].max()), 1),
                                         "dd_median": round(float(np.median(r[:, 1])), 1), "dd_worst": round(float(r[:, 1].min()), 1), "avg_month_median": round(float(np.median(r[:, 2])), 2)}
         v["kinds"] = sorted({r[1] for r in v["rows"]})
+        if v["portfolio"]:                                                      # the market over the same months (the equal-weight index, 100 at the account's start), for the chart
+            ix = ctx["index"]
+            ix = ix[ix.index >= pd.Timestamp(v["portfolio"]["start"])]
+            if len(ix):
+                mi = (ix / ix.iloc[0] * 100).resample("ME").last()
+                v["portfolio"]["bench"] = [[d.strftime("%Y-%m"), round(float(x), 1)] for d, x in mi.items() if d.strftime("%Y-%m") in {e[0] for e in v["portfolio"]["equity"]}]
     mk = ctx["market_up"]
     return {"asof": None if asof is None else asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "universe": len(frames), "market_ok": bool(len(mk) and mk.iloc[-1]),
             "names": NAMES, "kinds": list(KINDS), "params": P, "cols": COLS, "out": OUT, "symbols": symbols, "fo": [s for s in symbols if s in fo],

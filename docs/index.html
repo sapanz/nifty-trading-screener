@@ -301,13 +301,14 @@
     </div>
     <div id="bkBanner" class="momBanner"></div>
     <div class="bkLive">
-      <h3 class="tdSub">Orders for the next session <small id="bkSetCount"></small></h3>
+      <h3 class="tdSub">Orders for the next session <small id="bkSetCount"></small> <button type="button" id="bkChartsBtn" class="tdBtn">Hide charts</button></h3>
       <div class="tablewrap"><table id="bkSetTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Close</th><th title="A buy-stop for the next session only">Buy above</th><th>Stop</th><th title="From the buy price to the stop">Risk</th><th title="Shares for your capital at this strategy's risk per trade (capped at its largest position)">Shares</th><th>Amount</th><th title="The signal session's volume against its 20-session average (the rules do not use it - the famous traders want it heavy)">Volume</th></tr></thead><tbody id="bkSetRows"></tbody></table></div>
-      <h3 class="tdSub">Held <small id="bkHeldCount"></small></h3>
+      <h3 class="tdSub">Held <small id="bkHeldCount"></small> <button type="button" id="bkHeldAll" class="tdBtn">Open all charts</button></h3>
       <div class="tablewrap"><table id="bkHeldTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th>Bought on</th><th>Entry</th><th>Stop</th><th>Last close</th><th>Open P&amp;L</th><th title="Sold at the next open after a close under it">20-day EMA</th><th>Status</th></tr></thead><tbody id="bkHeldRows"></tbody></table></div>
     </div>
     <div class="bkHist" hidden>
       <div id="bkAcct" class="momBanner"></div>
+      <div id="bkEquity" style="padding:4px 14px"></div>
       <div class="tablewrap"><table id="bkMonthTable"><thead id="bkMonthHead"></thead><tbody id="bkMonthRows"></tbody></table></div>
       <div class="controls">
         <label id="bkKindLbl">Setup <select id="bkKind" aria-label="Which setup"><option value="all">All</option></select></label>
@@ -2069,47 +2070,114 @@
   };
   function bkPx(v) { return paPx(v); }
   function bkEma(cl, span) { var k = 2 / (span + 1), out = [], e = null; cl.forEach(function (v) { e = e === null ? v : v * k + e * (1 - k); out.push(e); }); return out; }
+  function bkSma(cl, n) { var out = [], sum = 0; for (var i = 0; i < cl.length; i++) { sum += cl[i]; if (i >= n) sum -= cl[i - n]; out.push(i >= n - 1 ? sum / n : null); } return out; }
+  /* One stock's chart with the setup drawn on it: the gap day (Power Gap), the flag (momentum burst) or the base and the earlier wider range (tight base), the 20-day EMA exit line,
+     the buy, the stop and the exit; `tr` = { kind: "EP" | "MB" | "VCP" | "LD" | "SX", sig: the signal day (null = the last candle), ent, entry, stop, ext, exit }.
+     Returns { svg, why } - `why` says in words what the chart shows. */
   function bkChart(raw, tr) {
-    var days = raw.o, C = raw.c, n = days.length, ema = bkEma(C.map(function (k) { return k[3]; }), 20);
+    var days = raw.o, C = raw.c, n = days.length, cl = C.map(function (k) { return k[3]; }), ema = bkEma(cl, 20), e10 = bkEma(cl, 10), s50 = bkSma(cl, 50), s200 = bkSma(cl, 200);
     var find = function (day) { for (var i = 0; i < n; i++) if (days[i] >= day) return i; return n - 1; };
-    var ei = tr.ent !== null ? find(tr.ent) : n - 1, xi = tr.ext !== null ? find(tr.ext) : n - 1;
-    var a = Math.max(0, ei - 60), b = Math.min(n - 1, xi + 10); if (b - a > 260) a = b - 260;
-    var m = b - a + 1, W = 720, H = 290, L = 52, R = 108, T = 10, B = 22, pw = W - L - R, ph = H - T - B, lo = Infinity, hi = -Infinity;
-    for (var k = a; k <= b; k++) { lo = Math.min(lo, C[k][2], ema[k]); hi = Math.max(hi, C[k][1], ema[k]); }
+    var si = tr.sig === null || tr.sig === undefined ? n - 1 : find(tr.sig);
+    var ei = tr.ent !== null && tr.ent !== undefined ? find(tr.ent) : null, xi = tr.ext !== null && tr.ext !== undefined ? find(tr.ext) : null;
+    var a = Math.max(0, si - (tr.kind === "VCP" ? 90 : 60)), b = Math.min(n - 1, Math.max(xi === null ? si : xi, ei === null ? si : ei) + 8); if (b - a > 260) a = b - 260;
+    if (ei === null && xi === null) b = Math.min(n - 1, si + 1);
+    var m = b - a + 1, W = 720, H = 300, L = 52, R = 150, T = 12, B = 22, pw = W - L - R, ph = H - T - B, lo = Infinity, hi = -Infinity;
+    for (var k = a; k <= b; k++) { lo = Math.min(lo, C[k][2]); hi = Math.max(hi, C[k][1]); }
     [tr.entry, tr.stop].forEach(function (v) { if (v) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-    var pad = (hi - lo) * 0.05 || 1; lo -= pad; hi += pad;
-    var y = function (v) { return T + (hi - v) / (hi - lo) * ph; }, x = function (i) { return L + (i - a + 0.5) / (m + 2) * pw; }, cw = pw / (m + 2) * 0.62, right = W - R;
-    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Candles with the 20-day EMA, the entry, the stop and the exit" });
+    var pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+    var y = function (v) { return T + (hi - v) / (hi - lo) * ph; }, x = function (i) { return L + (i - a + 0.5) / (m + 3) * pw; }, cw = pw / (m + 3) * 0.62, right = W - R;
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Candles with the setup, the 20-day EMA, the buy, the stop and the exit" });
     for (var g = 0; g <= 4; g++) { var gv = lo + (hi - lo) * g / 4; svg.appendChild(svgEl("line", { x1: L, x2: right, y1: y(gv), y2: y(gv), stroke: "var(--line)" })); svg.appendChild(svgEl("text", { x: L - 4, y: y(gv) + 4, "text-anchor": "end" }, gv.toFixed(gv >= 1000 ? 0 : 1))); }
     for (var sl = a + Math.floor(m / 10); sl <= b; sl += Math.max(1, Math.ceil(m / 6))) { var iso = dayIso(days[sl]); svg.appendChild(svgEl("text", { x: x(sl), y: H - 7, "text-anchor": "middle" }, shortDate(iso) + " " + iso.slice(2, 4))); }
-    var hl = function (v, col, label, from) { svg.appendChild(svgEl("line", { x1: from, x2: right, y1: y(v), y2: y(v), stroke: col, "stroke-width": "1.2", "stroke-dasharray": "5 4" })); svg.appendChild(svgEl("text", { x: right + 4, y: y(v) + 4, style: "fill:" + col + ";font-weight:600" }, label + " " + bkPx(v))); };
-    var path = ""; for (var q = a; q <= b; q++) path += (q === a ? "M" : "L") + x(q) + " " + y(ema[q]);
-    svg.appendChild(svgEl("path", { d: path, fill: "none", stroke: "#d9822b", "stroke-width": "1.6" }));
+    var box = function (i0, i1, top, bot, col, label, under) {
+      svg.appendChild(svgEl("rect", { x: x(i0) - cw, y: y(top), width: x(i1) - x(i0) + 2 * cw, height: Math.max(y(bot) - y(top), 2), fill: col, "fill-opacity": "0.13", stroke: col, "stroke-dasharray": "4 3" }));
+      svg.appendChild(svgEl("text", { x: x(i1) + cw, y: under ? y(bot) + 14 : y(top) - 4, "text-anchor": "end", style: "fill:" + col + ";font-weight:700" }, label));
+    };
+    var why = "";
+    var line = function (arr, col, wdt, dash) { var path = "", pen = false; for (var q = a; q <= b; q++) { if (arr[q] === null || arr[q] === undefined || arr[q] < lo || arr[q] > hi) { pen = false; continue; } path += (pen ? "L" : "M") + x(q) + " " + y(arr[q]); pen = true; } if (path) svg.appendChild(svgEl("path", { d: path, fill: "none", stroke: col, "stroke-width": wdt, "stroke-dasharray": dash || "" })); };
+    if (tr.kind === "EP" && si > 62) {
+      var prev = C[si - 1][3], gap = (C[si][0] / prev - 1) * 100, h60 = -Infinity; for (var j = si - 61; j < si - 1; j++) h60 = Math.max(h60, C[j][1]);
+      box(si, si, C[si][1], C[si][2], "var(--accent)", ""); svg.appendChild(svgEl("text", { x: x(si) - cw - 4, y: (y(C[si][1]) + y(C[si][2])) / 2 + 4, "text-anchor": "end", style: "fill:var(--accent);font-weight:700" }, "Gap day +" + gap.toFixed(1) + "%"));
+      svg.appendChild(svgEl("line", { x1: x(Math.max(a, si - 61)), x2: x(si), y1: y(h60), y2: y(h60), stroke: "#8a63d2", "stroke-dasharray": "5 4" })); svg.appendChild(svgEl("text", { x: x(Math.max(a, si - 61)) + 2, y: y(h60) - 4, style: "fill:#8a63d2;font-weight:600" }, "60-day high " + bkPx(h60)));
+      why = "Power Gap: on " + shortDate(dayIso(days[si])) + " it opened " + gap.toFixed(1) + "% above the previous close (" + bkPx(prev) + "), traded above its 60-day high (" + bkPx(h60) + ") and closed at " + bkPx(C[si][3]) + ", " + ((C[si][3] - C[si][2]) / Math.max(C[si][1] - C[si][2], 1e-9) * 100).toFixed(0) + "% of the way up the day's range (it must be in the upper half). The buy is just above that day's high, the stop just under its low.";
+    } else if (tr.kind === "MB" && si > 5) {
+      var fh = -Infinity, fl = Infinity; for (var f = si - 4; f <= si; f++) { fh = Math.max(fh, C[f][1]); fl = Math.min(fl, C[f][2]); }
+      box(si - 4, si, fh, fl, "var(--accent)", "Flag " + ((fh - fl) / fh * 100).toFixed(1) + "%");
+      line(e10, "#2f9e9e", "1.3", "4 3");
+      var r63 = si >= 63 ? (cl[si] / cl[si - 63] - 1) * 100 : null, r21 = si >= 21 ? (cl[si] / cl[si - 21] - 1) * 100 : null;
+      why = "Momentum burst: up " + (r21 === null ? "-" : r21.toFixed(0)) + "% in a month and " + (r63 === null ? "-" : r63.toFixed(0)) + "% in three (a top-2% mover), then 5 quiet sessions in a " + ((fh - fl) / fh * 100).toFixed(1) + "% flag that held above the rising 10-day (teal) and 20-day (orange) EMAs. The buy is just above the flag's high, the stop just under its low.";
+    } else if (tr.kind === "VCP" && si > 50) {
+      var bh = -Infinity, bl = Infinity, ph2 = -Infinity, pl2 = Infinity;
+      for (var q1 = si - 9; q1 <= si; q1++) { bh = Math.max(bh, C[q1][1]); bl = Math.min(bl, C[q1][2]); }
+      for (var q2 = si - 49; q2 <= si - 10; q2++) { ph2 = Math.max(ph2, C[q2][1]); pl2 = Math.min(pl2, C[q2][2]); }
+      box(si - 49, si - 10, ph2, pl2, "#8a63d2", "Earlier range " + ((ph2 - pl2) / ph2 * 100).toFixed(0) + "%");
+      box(si - 9, si, bh, bl, "var(--accent)", "Base " + ((bh - bl) / bh * 100).toFixed(1) + "%");
+      line(s50, "#2f9e9e", "1.3", "4 3"); line(s200, "#8a8f98", "1.3", "2 3");
+      why = "Tight-base breakout: a leader in a stage-2 up-trend (price over the rising 50-day, teal, and 200-day, grey, averages) whose last 10 sessions tightened into a " + ((bh - bl) / bh * 100).toFixed(1) + "% base after a " + ((ph2 - pl2) / ph2 * 100).toFixed(0) + "% range before - the volatility contraction. The buy is just above the base's high, the stop just under its low.";
+    } else if (tr.kind === "LD") why = "High-range leader (the dashboard's leader trades): bought at the open after the signal, stop 4 x ATR below, sold at the close of the 20th session.";
+    else if (tr.kind === "SX") why = "Swing crossover (quality): a green candle closed back above the 21-day average in a strong market; bought above its high, stop under its low.";
+    line(ema, "#d9822b", "1.8");
     for (var i = a; i <= b; i++) {
       var c = C[i], col = c[3] >= c[0] ? "var(--up)" : "var(--down)";
       svg.appendChild(svgEl("line", { x1: x(i), x2: x(i), y1: y(c[1]), y2: y(c[2]), stroke: col }));
       svg.appendChild(svgEl("rect", { x: x(i) - cw / 2, y: y(Math.max(c[0], c[3])), width: Math.max(cw, 0.8), height: Math.max(Math.abs(y(c[0]) - y(c[3])), 1), fill: col }));
     }
-    if (tr.entry) hl(tr.entry, "var(--ink)", tr.ent === null ? "Buy above" : "Entry", tr.ent === null ? x(b) - 30 : x(ei));
-    if (tr.stop) hl(tr.stop, "var(--down)", "Stop", tr.ent === null ? x(b) - 30 : x(ei));
-    var mark = function (i, v, col, label) { svg.appendChild(svgEl("circle", { cx: x(i), cy: y(v), r: 4.5, fill: col, stroke: "var(--bg)", "stroke-width": "1.5" })); svg.appendChild(svgEl("text", { x: x(i) + 6, y: y(v) - 6, style: "fill:" + col + ";font-weight:700" }, label)); };
-    if (tr.ent !== null) mark(ei, tr.entry, "var(--accent)", "Buy");
-    if (tr.ext !== null) mark(xi, tr.exit, tr.exit >= tr.entry ? "var(--up)" : "var(--down)", "Sold " + bkPx(tr.exit));
-    svg.appendChild(svgEl("rect", { x: L + 6, y: T + 4, width: 14, height: 3, fill: "#d9822b" })); svg.appendChild(svgEl("text", { x: L + 26, y: T + 9, style: "fill:#d9822b;font-weight:600" }, "20-day EMA (the exit)"));
-    return svg;
+    var from = x(ei === null ? si : ei);
+    var hl = function (v, col, label) { svg.appendChild(svgEl("line", { x1: from, x2: right, y1: y(v), y2: y(v), stroke: col, "stroke-width": "1.3", "stroke-dasharray": "6 3" })); svg.appendChild(svgEl("text", { x: right + 4, y: y(v) + 4, style: "fill:" + col + ";font-weight:700" }, label + " " + bkPx(v))); };
+    if (tr.entry) hl(tr.entry, "var(--ink)", ei === null ? "Buy above" : "Bought");
+    if (tr.stop) hl(tr.stop, "var(--down)", "Stop");
+    var mark = function (i, v, col, label, up) { svg.appendChild(svgEl("circle", { cx: x(i), cy: y(v), r: 5, fill: col, stroke: "var(--bg)", "stroke-width": "1.5" })); svg.appendChild(svgEl("text", { x: x(i) - 7, y: up ? y(v) - 9 : y(v) + 18, "text-anchor": "end", style: "fill:" + col + ";font-weight:700" }, label)); };
+    if (ei !== null) mark(ei, tr.entry, "var(--accent)", "Buy", true);
+    if (xi !== null) { var sc0 = tr.exit >= tr.entry ? "var(--up)" : "var(--down)"; svg.appendChild(svgEl("circle", { cx: x(xi), cy: y(tr.exit), r: 5, fill: sc0, stroke: "var(--bg)", "stroke-width": "1.5" })); svg.appendChild(svgEl("text", { x: x(xi) + 8, y: y(tr.exit) + (tr.out === 0 ? 30 : 18), style: "fill:" + sc0 + ";font-weight:700" }, (tr.out === 0 ? "Stopped " : "Sold ") + bkPx(tr.exit) + " (" + ((tr.exit / tr.entry - 1) * 100).toFixed(1) + "%)")); }
+    svg.appendChild(svgEl("rect", { x: L + 6, y: T + ph - 9, width: 14, height: 3, fill: "#d9822b" })); svg.appendChild(svgEl("text", { x: L + 26, y: T + ph - 4, style: "fill:#d9822b;font-weight:600" }, "20-day EMA - a close under it sells the trade"));
+    if (xi !== null) why += " Exit: " + (tr.out === 0 ? "the stop was hit" : "a close under the 20-day EMA, sold at the next open") + " after " + (xi - ei) + (xi - ei === 1 ? " session." : " sessions.");
+    else if (ei !== null) why += " Still held: it is sold at the next open after a close under the orange line (now " + bkPx(ema[n - 1]) + ").";
+    return { svg: svg, why: why };
   }
   function bkRowChart(tr, sym, colspan, spec) {
     var openRow = null;
-    var toggle = function () {
-      if (openRow) { openRow.remove(); openRow = null; return; }
+    var show = function () {
+      if (openRow) return;
       openRow = el("tr"); var td = el("td", { colspan: colspan, "class": "cr" }); td.appendChild(el("div", { "class": "oiNote" }, "Loading the chart…")); openRow.appendChild(td); tr.parentNode.insertBefore(openRow, tr.nextSibling);
-      var done = function (raw) { if (!openRow) return; td.textContent = ""; td.appendChild(bkChart(raw, spec)); };
+      var done = function (raw) {
+        if (!openRow) return; td.textContent = "";
+        var wrap = tr.closest(".tablewrap"), wdt = Math.max(320, Math.min((wrap ? wrap.clientWidth : 900) - 28, 1000));
+        var box = el("div", { style: "position:sticky;left:0;width:" + wdt + "px" });                // the chart stays the width of the screen however wide the table is
+        var ch = bkChart(raw, spec); ch.svg.style.width = "100%"; box.appendChild(ch.svg); if (ch.why) box.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px;white-space:normal" }, ch.why)); td.appendChild(box);
+      };
       state.bkC = state.bkC || {};
       if (state.bkC[sym]) done(state.bkC[sym]);
       else liveJson("sma_hist/c/" + encodeURIComponent(sym) + ".json", "dashboard-setups").then(function (raw) { state.bkC[sym] = raw; done(raw); }).catch(function () { if (openRow) td.textContent = "The chart for this stock is not available."; });
     };
-    tr.setAttribute("class", "srow"); tr.setAttribute("tabindex", "0"); tr.setAttribute("role", "button"); tr.setAttribute("title", "Show the chart");
+    var hide = function () { if (openRow) { openRow.remove(); openRow = null; } };
+    var toggle = function () { if (openRow) hide(); else show(); };
+    tr.setAttribute("class", "srow"); tr.setAttribute("tabindex", "0"); tr.setAttribute("role", "button"); tr.setAttribute("title", "Show or hide the chart");
     tr.addEventListener("click", toggle); tr.addEventListener("keydown", function (e) { if (e.key === "Enter") toggle(); });
+    return { show: show, hide: hide };
+  }
+  /* The account backtest as a picture: the equity (100 at the start) against the equal-weight market index, and the drawdown under it. */
+  function bkEquityChart(P0) {
+    var eq = P0.equity || [], bench = P0.bench || [], n = eq.length; if (n < 2) return null;
+    var W = 720, H = 300, L = 52, R = 112, T = 14, B = 22, top = H * 0.66, pw = W - L - R;
+    var vals = eq.map(function (e) { return e[1]; }).concat(bench.map(function (e) { return e[1]; })), lo = Math.min.apply(null, vals.concat([100])), hi = Math.max.apply(null, vals);
+    var pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+    var x = function (i) { return L + i / (n - 1) * pw; }, y = function (v) { return T + (hi - v) / (hi - lo) * (top - T - 6); };
+    var peak = -Infinity, dds = eq.map(function (e) { peak = Math.max(peak, e[1]); return (e[1] / peak - 1) * 100; }), dmin = Math.min.apply(null, dds.concat([-1]));
+    var yd = function (v) { return top + 8 + (v / dmin) * (H - B - top - 8); };
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "The account's equity against the market, and its drawdown" });
+    for (var g = 0; g <= 3; g++) { var gv = lo + (hi - lo) * g / 3; svg.appendChild(svgEl("line", { x1: L, x2: L + pw, y1: y(gv), y2: y(gv), stroke: "var(--line)" })); svg.appendChild(svgEl("text", { x: L - 4, y: y(gv) + 4, "text-anchor": "end" }, gv.toFixed(0))); }
+    eq.forEach(function (e, i) { if (e[0].slice(5) === "01" || i === 0) svg.appendChild(svgEl("text", { x: x(i), y: H - 6, "text-anchor": "middle" }, e[0].slice(0, 4))); });
+    var path = function (arr, yy) { return arr.map(function (e, i) { return (i ? "L" : "M") + x(i) + " " + yy(e[1] !== undefined ? e[1] : e); }).join(""); };
+    if (bench.length === n) svg.appendChild(svgEl("path", { d: path(bench, y), fill: "none", stroke: "#8a8f98", "stroke-width": "1.5", "stroke-dasharray": "5 4" }));
+    svg.appendChild(svgEl("path", { d: path(eq, y), fill: "none", stroke: "var(--accent)", "stroke-width": "2.2" }));
+    svg.appendChild(svgEl("text", { x: L + pw + 4, y: y(eq[n - 1][1]) + 4, style: "fill:var(--accent);font-weight:700" }, "Account " + eq[n - 1][1].toFixed(0)));
+    if (bench.length === n) svg.appendChild(svgEl("text", { x: L + pw + 4, y: y(bench[n - 1][1]) + 16, style: "fill:#8a8f98;font-weight:600" }, "Market " + bench[n - 1][1].toFixed(0)));
+    var dpath = "M" + x(0) + " " + yd(0) + dds.map(function (v, i) { return "L" + x(i) + " " + yd(v); }).join("") + "L" + x(n - 1) + " " + yd(0) + "Z";
+    svg.appendChild(svgEl("path", { d: dpath, fill: "var(--down)", "fill-opacity": "0.25", stroke: "var(--down)" }));
+    svg.appendChild(svgEl("text", { x: L - 4, y: yd(dmin) + 4, "text-anchor": "end" }, dmin.toFixed(0) + "%"));
+    svg.appendChild(svgEl("text", { x: L + pw + 4, y: yd(dmin) + 4, style: "fill:var(--down);font-weight:600" }, "Drawdown"));
+    svg.appendChild(svgEl("text", { x: L + 6, y: T + 4, style: "fill:var(--ink);font-weight:600" }, "Equity, 100 at the start (month ends) - the grey dashes are the equal-weight market"));
+    return svg;
   }
   function bkShares(cap, st, trig, stop) { var per = trig - stop; if (!(cap > 0) || !(per > 0)) return 0; return Math.max(0, Math.min(Math.floor(cap * st.risk / 100 / per), Math.floor(cap * st.max_pos / 100 / trig))); }
   function renderBook() {
@@ -2134,7 +2202,7 @@
       (P0.cagr !== undefined ? " Backtest as one account (" + P0.start.slice(0, 4) + "-" + P0.end.slice(0, 4) + "): " + (rb.cagr_median !== undefined ? rb.cagr_median : P0.cagr) + "% a year" + (rb.runs ? " (" + rb.cagr_min + " to " + rb.cagr_max + "% depending on which trades got the slots)" : "") + ", worst drawdown " + (rb.dd_worst !== undefined ? rb.dd_worst : P0.max_dd) + "%, average month " + P0.avg_month + "%." : "");
     if (!hist) {
       if (!S.setups.length) { var t0 = el("tr"); t0.appendChild(el("td", { colspan: "11", "class": "mute" }, d.market_ok ? "No setup at the last close." : "The market gate is off: no new orders.")); $("bkSetRows").appendChild(t0); }
-      $("bkSetCount").textContent = String(S.setups.length);
+      $("bkSetCount").textContent = String(S.setups.length); $("bkChartsBtn").textContent = state.bkCharts === false ? "Show charts" : "Hide charts"; $("bkHeldAll").textContent = "Open all charts";
       S.setups.forEach(function (r, i) {
         var q = bkShares(cap, st, r.trigger, r.stop), tr = el("tr");
         state.bkShown.push(r.symbol);
@@ -2144,10 +2212,11 @@
         tr.appendChild(cell(bkPx(r.close))); tr.appendChild(el("td", { style: "font-weight:700" }, bkPx(r.trigger))); tr.appendChild(cell(bkPx(r.stop)));
         tr.appendChild(el("td", { "class": "down" }, "-" + r.risk_pct.toFixed(1) + "%")); tr.appendChild(el("td", { style: "font-weight:700" }, q ? q.toLocaleString("en-IN") : "-")); tr.appendChild(cell(q ? inr(q * r.trigger) : "-"));
         tr.appendChild(r.vr === null || r.vr === undefined ? cell("-", true) : el("td", r.vr >= 1.5 ? { style: "font-weight:700" } : null, r.vr.toFixed(1) + "\u00D7"));
-        bkRowChart(tr, r.symbol, "11", { ent: null, entry: r.trigger, stop: r.stop, ext: null });
+        var oc = bkRowChart(tr, r.symbol, "11", { kind: r.kind, sig: null, ent: null, entry: r.trigger, stop: r.stop, ext: null });
         $("bkSetRows").appendChild(tr);
+        if (state.bkCharts !== false) oc.show();                                     // the charts of today's orders are open unless the user closed them
       });
-      $("bkHeldCount").textContent = String(S.held.length);
+      $("bkHeldCount").textContent = String(S.held.length); state.bkHeldCtl = [];
       if (!S.held.length) { var t1 = el("tr"); t1.appendChild(el("td", { colspan: "10", "class": "mute" }, "Nothing held.")); $("bkHeldRows").appendChild(t1); }
       S.held.forEach(function (r, i) {
         var tr = el("tr");
@@ -2155,12 +2224,13 @@
         tr.appendChild(cell(shortDate(r.entry_date) + " " + r.entry_date.slice(2, 4))); tr.appendChild(cell(bkPx(r.entry))); tr.appendChild(cell(bkPx(r.stop))); tr.appendChild(cell(bkPx(r.last))); tr.appendChild(pc(r.pnl_pct));
         tr.appendChild(cell(bkPx(r.ema20))); tr.appendChild(el("td", { "class": r.sell_next_open ? "down" : "" }, r.sell_next_open ? "Closed under the 20-day EMA - sell at the next open" : "Holding"));
         var e0 = Math.round((Date.parse(r.entry_date + "T00:00:00Z") - Date.UTC(2000, 0, 1)) / 864e5);
-        bkRowChart(tr, r.symbol, "10", { ent: e0, entry: r.entry, stop: r.stop, ext: null });
+        state.bkHeldCtl.push(bkRowChart(tr, r.symbol, "10", { kind: r.kind, sig: e0 - 1, ent: e0, entry: r.entry, stop: r.stop, ext: null }));
         $("bkHeldRows").appendChild(tr);
       });
       return;
     }
     // the account
+    var eqBox = $("bkEquity"); eqBox.textContent = ""; var eqSvg = bkEquityChart(P0); if (eqSvg) eqBox.appendChild(eqSvg);
     $("bkAcct").textContent = P0.cagr === undefined ? "No account backtest." : "One account, " + P0.start + " to " + P0.end + ", marked to market every close, after costs: " + P0.cagr + "% a year" + (rb.runs ? " (median of " + rb.runs + " re-runs with the same-day ties in other orders " + rb.cagr_median + "%, range " + rb.cagr_min + " to " + rb.cagr_max + "%)" : "") +
       ", worst drawdown " + P0.max_dd + "%" + (rb.runs ? " (worst of the re-runs " + rb.dd_worst + "%)" : "") + ", average month " + P0.avg_month + "% (median " + P0.median_month + "%), " + P0.up_months + "% of months up, worst month " + P0.worst_month + "%, best " + P0.best_month + "%, " + P0.months_10 + "% of months at +10% or more. By year: " +
       P0.yearly.map(function (y) { return y[0] + " " + (y[1] > 0 ? "+" : "") + y[1] + "%"; }).join(" \u00B7 ") + ". The stocks are today's survivors and the rules were chosen on this history: expect less live.";
@@ -2188,7 +2258,7 @@
       tr.appendChild(cell(String(i + 1), true)); tr.appendChild(cell(kindName(r[BK.k]))); tr.appendChild(el("td", { style: "font-weight:700" }, sym)); tr.appendChild(cell(dd(r[BK.ent]))); tr.appendChild(cell(bkPx(r[BK.entry]))); tr.appendChild(cell(bkPx(r[BK.stop])));
       tr.appendChild(cell(open ? "held" : dd(r[BK.ext]), open)); tr.appendChild(cell(bkPx(r[BK.exit]) + (open ? " (last)" : ""))); tr.appendChild(pc(r[BK.pct], 2)); tr.appendChild(cell(r[BK.held] + " sessions"));
       tr.appendChild(el("td", { "class": open ? "" : r[BK.out] === 0 ? "down" : cls(r[BK.pct]) }, open ? "Still held" : r[BK.out] === 0 ? "Stopped" : "Exit rule"));
-      bkRowChart(tr, sym, "11", { ent: r[BK.ent], entry: r[BK.entry], stop: r[BK.stop], ext: open ? null : r[BK.ext], exit: r[BK.exit] });
+      bkRowChart(tr, sym, "11", { kind: d.kinds[r[BK.k]], sig: r[BK.sig], ent: r[BK.ent], entry: r[BK.entry], stop: r[BK.stop], ext: open ? null : r[BK.ext], exit: r[BK.exit], out: r[BK.out] });
       $("bkHistRows").appendChild(tr);
     });
   }
@@ -3769,6 +3839,8 @@
   [["bkStrat", "value"], ["bkKind", "value"], ["bkYear", "value"], ["bkResult", "value"], ["bkSort", "value"], ["bkShow", "value"]].forEach(function (c) { $(c[0]).addEventListener("change", function (e) { state[c[0]] = e.target[c[1]]; if (c[0] === "bkStrat") { state.bkKind = "all"; } save(); renderBook(); }); });
   $("bkCap").addEventListener("change", function (e) { var v = parseFloat(e.target.value); state.bkCap = v > 0 ? v : 500000; save(); renderBook(); });
   $("bkViewLive").addEventListener("click", function () { state.bkView = "live"; save(); renderBook(); });
+  $("bkChartsBtn").addEventListener("click", function () { state.bkCharts = state.bkCharts === false; renderBook(); });
+  $("bkHeldAll").addEventListener("click", function () { var open = $("bkHeldAll").textContent === "Open all charts"; (state.bkHeldCtl || []).forEach(function (c) { if (open) c.show(); else c.hide(); }); $("bkHeldAll").textContent = open ? "Close all charts" : "Open all charts"; });
   $("bkViewHist").addEventListener("click", function () { state.bkView = "hist"; save(); renderBook(); });
   $("bkCopy").addEventListener("click", function () {
     var syms = (state.bkShown || []).filter(function (x, i, a) { return a.indexOf(x) === i; }), msg = $("bkCopyMsg");
