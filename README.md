@@ -1055,6 +1055,32 @@ The ledger lives on its own branch, `dashboard-forward` (`forward_log.json`), re
 
 **Stop and exit tests (Nov 2026, 218 F&O stocks, 1% of capital risked per trade, at most 10 positions) - the live rule stays 4 x ATR stop and exit at the close of the 20th session.** *Tighter stops* (3 x / 2.5 x / 2 x / 1.5 x ATR) cut the average per trade (+3.64 / +3.21 / +3.02 / +2.41% against +3.92%), stopped out 16 / 25 / 35 / 49% of trades (7% live) and made the sized-up positions' drawdown worse (-14.5 / -19.3 / -21.2 / -33.4% against -10.8%); the worst trade stays about -25 to -28% because a gap jumps past any stop. *Wider stops* (5 x / 6 x / 8 x) gave a higher average (+4.25 / +4.32 / +4.37%) and a better return per drawdown (10.9 / 11.1 / 11.1 against 8.2) but at 1.8% / 0.5% / 0% stopped the stop stops protecting (worst -29 / -33 / -28%), most of the gain is in 2021-23 (2024+ +3.02 / +3.09 / +3.08% against +2.90%), and the stop distance is then not the real worst case. *Longer holds* (30 / 40 / 60 sessions) and *targets / trailing stops with no time exit* leave the return per day held at 0.14-0.22% and the total return at about +85-89% (+53% with no time limit), while the drawdown grows (-12.5 to -15.4%; -27.9% with no time limit) and the worst trade reaches -30 to -41% (more gap exposure, slots tied up, fewer signals taken). Closed trades only (positions still open at the end are left out). `leader_trades.trades` has the research options `stop_atr`, `max_atr`, `max_ret20`, `trail_atr`, `gate_exit`, `target_atr`, `top_n`, `pool`, `hold` and `entry`; all are off in the live rule.
 
+### Momentum book (Swing tab, first section, Dec 2026)
+
+Four strategies framed from famous traders' published methods (Weinstein's stage 2, O'Neil's market direction and 7-8% stop, Minervini's trend template, volatility contraction and
+progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's boxes, the Turtles' fixed-fraction sizing). `signals/momentum_book.py`, published as `momentum_book.json`.
+
+* **Market gate (all)**: new orders only while the equal-weight index of the universe is above its 50-day average and that average is higher than 10 sessions earlier.
+* **Power Gap**: the stock opens 8%+ above the previous close, its high clears the previous 60 sessions' highs and it closes in the upper half of the day. Buy the next session 0.1% above that
+  day's high; stop 0.1% under its low (at most 10%). Sized at 3% risk, at most 40% in one stock, up to 2x exposure.
+* **Momentum burst**: a top-2% mover over 1 or 3 months with an average daily range of 4%+, a tight 5-session flag (12% or less) holding the rising 10/20-day EMAs (10 over 20). Buy above the
+  flag's high; stop under its low (at most 8%). Sized at 1% risk, at most 40% in one stock, up to 2x.
+* **Tight-base breakout**: close > 50 > 150 > 200-day averages (the 200-day up for a month), 30%+ over the 52-week low, within 25% of the 52-week high, relative strength (60% 6-month + 40%
+  12-month return rank) in the top 10%, a 10-session base 12% deep or less and under 60% of the 40 sessions before. Buy above the base high; stop under its low (at most 8%). 1% risk, up to 1.5x.
+* **Exit (all three)**: no target; sold at the next open after a close under the 20-day EMA (from the 2nd session), or at the stop. One position per stock.
+* **Combined book**: the three setups plus the high-range leaders and the swing crossover (quality), one position per stock, 1.5% risk, 15 positions, 40% per stock, no leverage.
+* **Progressive exposure (all)**: half the risk in an 8% drawdown, a quarter at 15%, full at a new equity high.
+
+The view shows today's orders (buy above, stop, risk, **shares for your capital**, volume of the signal day - not used by the rules: the research candles had no volume), the positions
+held (20-day EMA and a "sell at the next open" warning), Copy for FYERS, and a Backtest: every trade of the rules (filters, charts) and the trades run as **one account** (marked to market,
+after costs, the borrowed part at 15% a year) with a month-by-month grid. Because the account result depends on which trades get the slots on busy days, the build re-runs it 10 times with
+the ties in other orders and shows the median and the range.
+
+Research (750 stocks, Jan 2022 - Dec 2026, published candles): Power Gap +36% a year (range +34 to +36%), worst drawdown -12.6%, every year positive (2022 +7.6%, 2023 +76%, 2024 +45%,
+2025 +30%, 2026 +30%), 96 trades, +7.3% a trade; momentum burst +13% (range +7 to +20%), drawdown about -19%; tight-base breakout +24% (range +21 to +34%), about -20%; combined book +30%
+(range +20 to +39%), about -27%. None reaches 10% a month: the Power Gap averages about +2.8% a month and is in cash most of the time. The rules were chosen on this history and the stocks
+are today's survivors: expect less live.
+
 ### Stocks tab (Dec 2026)
 
 The **Stocks** tab (after Today) lists **every stock of the universe** - every NSE stock above ₹5,000 crore market cap with a year of candles (the Nifty 500 and the F&O stocks when the

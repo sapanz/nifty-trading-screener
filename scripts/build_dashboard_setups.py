@@ -24,7 +24,7 @@ import time  # noqa: E402
 
 import requests  # noqa: E402
 
-from signals import all_time_high, ath_breakout, config, data, forward_log, leader_trades, macro, news, nse_events, peers, price_action, price_action_board, price_action_model, runtime, secure, sma_support, stock_list, universe, value_universe  # noqa: E402
+from signals import all_time_high, ath_breakout, config, data, forward_log, leader_trades, macro, news, nse_events, peers, price_action, price_action_board, price_action_model, momentum_book, runtime, secure, sma_support, stock_list, universe, value_universe  # noqa: E402
 from signals.publish import publish_directory  # noqa: E402
 from signals.upstox_client import UpstoxClient  # noqa: E402
 
@@ -236,6 +236,12 @@ def main() -> None:
         logger.info("Leader trades: %d trades in %d stocks, %d still held", len(lead["rows"]), len(lead["symbols"]), sum(1 for r in lead["rows"] if r[7] == 2))
     except Exception as exc:  # noqa: BLE001
         logger.warning("Leader trades failed: %s", exc)
+    try:                                                                  # the Swing tab's "Momentum book": three setups from famous traders' methods plus the leaders and the swing crossover (signals/momentum_book.py)
+        book = momentum_book.build(frames, sectors, fo, datetime.now(IST), momentum_book.extra_trades(locals().get("lead"), locals().get("past_sma")))
+        secure.write_json(OUT_DIR / "momentum_book.json", book)
+        logger.info("Momentum book: %d setups, %d held, %d trades; account %s%% a year", len(book["setups"]), len(book["held"]), len(book["rows"]), book["portfolio"].get("cagr"))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Momentum book failed: %s", exc)
     try:                                                                  # the forward log: today's signals frozen, earlier ones resolved by the candles since (own branch; never replaced when it cannot be read)
         if not (token and repository):
             raise RuntimeError("no GITHUB_TOKEN / GITHUB_REPOSITORY")

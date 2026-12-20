@@ -1,0 +1,87 @@
+"""The Momentum book (signals/momentum_book.py -> momentum_book.json -> the Swing tab's first section)."""
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from signals import momentum_book as mb
+
+
+def _frame(closes, start="2023-01-02", gap_at=None, gap=0.10):
+    c = np.asarray(closes, float)
+    o = c.copy()
+    idx = pd.bdate_range(start, periods=len(c))
+    h, l = c * 1.01, c * 0.99
+    df = pd.DataFrame({"open": o, "high": h, "low": l, "close": c, "volume": np.full(len(c), 1000.0)}, index=idx)
+    if gap_at is not None:                                                                       # a power gap: open 10% over the previous close, close near the high
+        prev = df["close"].iloc[gap_at - 1]
+        df.iloc[gap_at, :4] = [prev * (1 + gap), prev * (1 + gap) * 1.03, prev * (1 + gap) * 0.995, prev * (1 + gap) * 1.025]
+        df.iloc[gap_at + 1:, :4] = df.iloc[gap_at + 1:, :4].to_numpy() * (df["close"].iloc[gap_at] / df["close"].iloc[gap_at + 1]) * np.linspace(1.005, 1.3, len(df) - gap_at - 1)[:, None]
+    return df
+
+
+def _ctx(frames, up=True):
+    ctx = mb.context(frames)
+    ctx["market_up"] = pd.Series(up, index=ctx["market_up"].index)
+    return ctx
+
+
+def test_a_power_gap_is_bought_above_the_gap_day_high_with_the_stop_under_its_low_and_held_on_the_20_day_ema():
+    df = _frame(np.linspace(100, 110, 200), gap_at=150)
+    frames = {"GAP": df, "FLAT": _frame(np.full(200, 50.0))}
+    a = mb._arrays(df, "GAP", _ctx(frames))
+    st = mb.setup_at(a, 150, "EP")
+    assert st and st["kind"] == "EP" and abs(st["trigger"] - df["high"].iloc[150] * 1.001) < 1e-9 and abs(st["stop_ref"] - df["low"].iloc[150] * 0.999) < 1e-9
+    tr = [t for t in mb.trades(a, "EP") if t["sig"] == 150]
+    assert tr and tr[0]["ent"] == 151 and tr[0]["entry"] >= st["trigger"] - 1e-9 and tr[0]["stop"] >= tr[0]["entry"] * 0.9 - 1e-9
+    assert mb.setup_at(mb._arrays(df, "GAP", _ctx(frames, up=False)), 150, "EP") is None                 # the market gate off: nothing
+
+
+def test_the_stop_is_capped_and_never_closer_than_1_percent():
+    st = {"stop_ref": 50.0, "max_stop": 8.0}
+    assert abs(mb._stop(100.0, st) - 92.0) < 1e-9
+    assert abs(mb._stop(100.0, {"stop_ref": 99.8, "max_stop": 8.0}) - 99.0) < 1e-9
+
+
+def test_the_account_sizes_from_the_stop_caps_the_position_and_reports_the_months():
+    df = _frame(np.linspace(100, 160, 300))
+    frames = {"A": df}
+    day = lambda i: int((df.index[i] - mb.EPOCH).days)                                                  # noqa: E731
+    rows = [[0, 0, day(9), day(10), float(df["close"].iloc[10]), float(df["close"].iloc[10]) * 0.95, day(60), float(df["close"].iloc[60]), 1, 0.0, 50, None]]
+    p = mb.portfolio(rows, ["A"], frames, settings={"risk": 1.0, "slots": 5, "max_pos": 10.0, "lev": 1.0})
+    assert p["cagr"] > 0 and p["max_dd"] <= 0 and p["yearly"] and p["monthly"] and p["settings"]["max_pos"] == 10.0
+    gain = (df["close"].iloc[60] / df["close"].iloc[10] - 1)
+    assert abs(p["equity"][-1][1] - 100 * (1 + 0.10 * gain)) < 1.0                                       # 1% risk on a 5% stop wants 20%: capped at 10% of the account
+
+
+def test_build_has_the_four_strategies_with_their_own_sizing_and_the_robust_range():
+    frames = {"GAP": _frame(np.linspace(100, 110, 320), gap_at=200), "B": _frame(np.linspace(80, 120, 320)), "C": _frame(np.linspace(60, 70, 320))}
+    d = mb.build(frames, {"GAP": "X", "B": "X", "C": "X"}, {"GAP"}, pd.Timestamp("2026-12-20"))
+    assert d["order"] == ["PG", "MB", "VCP", "BOOK"] and d["cols"] == mb.COLS
+    for k in d["order"]:
+        v = d["strategies"][k]
+        assert {"setups", "held", "rows", "portfolio", "settings", "name", "kinds"} <= set(v) and v["settings"]["rate"] == 15.0
+    assert d["strategies"]["PG"]["settings"]["risk"] == 3.0 and d["strategies"]["PG"]["settings"]["lev"] == 2.0 and d["strategies"]["BOOK"]["settings"]["lev"] == 1.0
+    assert all(r[1] == 0 for r in d["strategies"]["PG"]["rows"])                                         # the Power Gap view holds only episodic pivots
+    p = d["strategies"]["PG"]["portfolio"]
+    if p:
+        assert p["robust"]["runs"] == mb.ROBUST_RUNS and p["robust"]["cagr_min"] <= p["robust"]["cagr_median"] <= p["robust"]["cagr_max"]
+
+
+def test_the_combined_book_takes_the_leaders_and_the_swing_crossover_trades():
+    lead = {"cols": ["s", "sig", "ent", "entry", "stop", "ext", "exit", "out", "pct"], "symbols": ["A"], "rows": [[0, 8400, 8401, 100.0, 80.0, 8430, 110.0, 1, 9.9]]}
+    sma = {"cols": ["s", "tf", "side", "sig", "ent", "entry", "stop", "target", "ext", "exit", "out", "pct", "r", "vr", "sec", "br", "q", "sl"], "symbols": ["A"],
+           "rows": [[0, 0, 0, 8500, 8501, 50.0, 45.0, 0, 8520, 55.0, 3, 9.9, 1.0, 1.2, 1, 80, 1, 1.0], [0, 0, 0, 8600, 8601, 50.0, 45.0, 0, 8620, 55.0, 3, 9.9, 1.0, 1.2, 1, 80, 0, 1.0]]}
+    ex = mb.extra_trades(lead, sma)
+    assert [x["kind"] for x in ex] == ["LD", "SX"] and ex[1]["ent"] == 8501                              # only the quality swing crossover
+
+
+def test_the_page_has_the_book_first_in_the_swing_tab_with_the_four_strategies():
+    p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    assert p.index('id="bookSec"') < p.index('id="smaSup"')
+    for needle in ('<option value="PG">Power Gap</option>', '<option value="MB">Momentum burst</option>', '<option value="VCP">Tight-base breakout</option>', '<option value="BOOK">Combined book</option>',
+                   "function renderBook()", "function bkChart(", "function bkShares(", 'liveJson("momentum_book.json", "dashboard-setups")', 'name === "momentum_book.json" ? "book"',
+                   'id="bkCopy"', 'id="bkMonthRows"', '$("bookSec").hidden = true', "renderBook(); renderSmaSupport();"):
+        assert needle in p, needle
+    b = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
+    assert "momentum_book.build(frames, sectors, fo" in b and 'OUT_DIR / "momentum_book.json"' in b and "momentum_book.extra_trades(" in b
