@@ -301,9 +301,9 @@
     </div>
     <div id="bkBanner" class="momBanner"></div>
     <div class="bkLive">
-      <h3 class="tdSub">Orders for the next session <small id="bkSetCount"></small> <button type="button" id="bkChartsBtn" class="tdBtn">Hide charts</button></h3>
+      <h3 class="tdSub">Orders for the next session <small id="bkSetCount"></small></h3>
       <div class="tablewrap"><table id="bkSetTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Close</th><th title="A buy-stop for the next session only">Buy above</th><th>Stop</th><th title="From the buy price to the stop">Risk</th><th title="Shares for your capital at this strategy's risk per trade (capped at its largest position)">Shares</th><th>Amount</th><th title="The signal session's volume against its 20-session average (the rules do not use it - the famous traders want it heavy)">Volume</th></tr></thead><tbody id="bkSetRows"></tbody></table></div>
-      <h3 class="tdSub">Held <small id="bkHeldCount"></small> <button type="button" id="bkHeldAll" class="tdBtn">Open all charts</button></h3>
+      <h3 class="tdSub">Held <small id="bkHeldCount"></small></h3>
       <div class="tablewrap"><table id="bkHeldTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th>Bought on</th><th>Entry</th><th>Stop</th><th>Last close</th><th>Open P&amp;L</th><th title="Sold at the next open after a close under it">20-day EMA</th><th>Status</th></tr></thead><tbody id="bkHeldRows"></tbody></table></div>
     </div>
     <div class="bkHist" hidden>
@@ -1830,7 +1830,7 @@
       var hide = function () { if (open) { open.remove(); open = null; if (smaCur === i) smaCur = -1; } };
       var show = function () {
         if (open) return;
-        smaCur = i;
+        smaCur = i; bkCur = null;
         open = el("tr"); var td = el("td", { colspan: "14", "class": "cr" }), box = el("div", null, el("div", { "class": "oiNote" }, "Loading the chart…")); td.appendChild(smaNavBar(i)); td.appendChild(box); open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
         var done = function (cd) { if (!open) return; box.textContent = ""; box.appendChild(smaTradeChart(r, cd)); };
         if (state.smaHC[sym]) done(state.smaHC[sym]);
@@ -2134,26 +2134,47 @@
     else if (ei !== null) why += " Still held: it is sold at the next open after a close under the orange line (now " + bkPx(ema[n - 1]) + ").";
     return { svg: svg, why: why };
   }
-  function bkRowChart(tr, sym, colspan, spec) {
-    var openRow = null;
+  /* One chart at a time per list (today's orders, the positions held, the past trades), as in the swing lists: a click opens it under its row with Previous / Next,
+     and the left / right arrow keys step through the list. */
+  var bkCtl = { set: [], held: [], hist: [] }, bkCur = null;
+  function bkGo(step) {
+    if (!bkCur) return;
+    var L = bkCtl[bkCur.list], to = bkCur.i + step;
+    if (to < 0 || to >= L.length) return;
+    L[bkCur.i].hide(); L[to].show(); L[to].tr.scrollIntoView({ block: "center" });
+  }
+  function bkNavBar(list, i) {
+    var L = bkCtl[list], n = L.length, nav = el("div", { "class": "paNav2" });
+    var prev = el("button", { type: "button", title: i > 0 ? L[i - 1].sym : "" }, "\u25C0 Previous"), nex = el("button", { type: "button", title: i < n - 1 ? L[i + 1].sym : "" }, "Next \u25B6");
+    prev.disabled = i <= 0; nex.disabled = i >= n - 1;
+    prev.addEventListener("click", function (e) { e.stopPropagation(); bkGo(-1); }); nex.addEventListener("click", function (e) { e.stopPropagation(); bkGo(1); });
+    nav.appendChild(prev); nav.appendChild(nex);
+    nav.appendChild(el("span", null, (i + 1) + " of " + n + " in this list" + (i < n - 1 ? " \u00B7 next: " + L[i + 1].sym : "") + " \u00B7 the arrow keys work too"));
+    return nav;
+  }
+  function bkRowChart(tr, sym, colspan, spec, list) {
+    var openRow = null, i = bkCtl[list].length;
+    var hide = function () { if (openRow) { openRow.remove(); openRow = null; if (bkCur && bkCur.list === list && bkCur.i === i) bkCur = null; } };
     var show = function () {
       if (openRow) return;
+      if (bkCur && !(bkCur.list === list && bkCur.i === i)) bkCtl[bkCur.list][bkCur.i].hide();      // one chart open at a time
+      bkCur = { list: list, i: i }; smaCur = -1; athCur = -1;
       openRow = el("tr"); var td = el("td", { colspan: colspan, "class": "cr" }); td.appendChild(el("div", { "class": "oiNote" }, "Loading the chart…")); openRow.appendChild(td); tr.parentNode.insertBefore(openRow, tr.nextSibling);
       var done = function (raw) {
         if (!openRow) return; td.textContent = "";
         var wrap = tr.closest(".tablewrap"), wdt = Math.max(320, Math.min((wrap ? wrap.clientWidth : 900) - 28, 1000));
         var box = el("div", { style: "position:sticky;left:0;width:" + wdt + "px" });                // the chart stays the width of the screen however wide the table is
+        box.appendChild(bkNavBar(list, i));
         var ch = bkChart(raw, spec); ch.svg.style.width = "100%"; box.appendChild(ch.svg); if (ch.why) box.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px;white-space:normal" }, ch.why)); td.appendChild(box);
       };
       state.bkC = state.bkC || {};
       if (state.bkC[sym]) done(state.bkC[sym]);
       else liveJson("sma_hist/c/" + encodeURIComponent(sym) + ".json", "dashboard-setups").then(function (raw) { state.bkC[sym] = raw; done(raw); }).catch(function () { if (openRow) td.textContent = "The chart for this stock is not available."; });
     };
-    var hide = function () { if (openRow) { openRow.remove(); openRow = null; } };
     var toggle = function () { if (openRow) hide(); else show(); };
-    tr.setAttribute("class", "srow"); tr.setAttribute("tabindex", "0"); tr.setAttribute("role", "button"); tr.setAttribute("title", "Show or hide the chart");
+    bkCtl[list].push({ tr: tr, sym: sym, show: show, hide: hide });
+    tr.setAttribute("class", "srow"); tr.setAttribute("tabindex", "0"); tr.setAttribute("role", "button"); tr.setAttribute("title", "Show the chart");
     tr.addEventListener("click", toggle); tr.addEventListener("keydown", function (e) { if (e.key === "Enter") toggle(); });
-    return { show: show, hide: hide };
   }
   /* The account backtest as a picture: the equity (100 at the start) against the equal-weight market index, and the drawdown under it. */
   function bkEquityChart(P0) {
@@ -2190,6 +2211,7 @@
     if (document.activeElement !== $("bkCap")) $("bkCap").value = state.bkCap || 500000;
     Array.prototype.forEach.call(sec.querySelectorAll(".bkLive"), function (n) { n.hidden = hist; }); Array.prototype.forEach.call(sec.querySelectorAll(".bkHist"), function (n) { n.hidden = !hist; });
     ["bkSetRows", "bkHeldRows", "bkHistRows", "bkMonthRows", "bkMonthHead"].forEach(function (k) { $(k).textContent = ""; });
+    bkCtl = { set: [], held: [], hist: [] }; bkCur = null;
     if (d === undefined || d === null) { $("bkBanner").textContent = "Loading…"; $("bkCount").textContent = ""; return; }
     if (!d) { $("bkBanner").textContent = "Not built yet - the book arrives with the next Price action build."; $("bkCount").textContent = ""; return; }
     var S = d.strategies[state.bkStrat], st = S.settings, P0 = S.portfolio || {}, rb = P0.robust || {}, cap = Number(state.bkCap) || 500000;
@@ -2202,7 +2224,7 @@
       (P0.cagr !== undefined ? " Backtest as one account (" + P0.start.slice(0, 4) + "-" + P0.end.slice(0, 4) + "): " + (rb.cagr_median !== undefined ? rb.cagr_median : P0.cagr) + "% a year" + (rb.runs ? " (" + rb.cagr_min + " to " + rb.cagr_max + "% depending on which trades got the slots)" : "") + ", worst drawdown " + (rb.dd_worst !== undefined ? rb.dd_worst : P0.max_dd) + "%, average month " + P0.avg_month + "%." : "");
     if (!hist) {
       if (!S.setups.length) { var t0 = el("tr"); t0.appendChild(el("td", { colspan: "11", "class": "mute" }, d.market_ok ? "No setup at the last close." : "The market gate is off: no new orders.")); $("bkSetRows").appendChild(t0); }
-      $("bkSetCount").textContent = String(S.setups.length); $("bkChartsBtn").textContent = state.bkCharts === false ? "Show charts" : "Hide charts"; $("bkHeldAll").textContent = "Open all charts";
+      $("bkSetCount").textContent = String(S.setups.length);
       S.setups.forEach(function (r, i) {
         var q = bkShares(cap, st, r.trigger, r.stop), tr = el("tr");
         state.bkShown.push(r.symbol);
@@ -2212,11 +2234,10 @@
         tr.appendChild(cell(bkPx(r.close))); tr.appendChild(el("td", { style: "font-weight:700" }, bkPx(r.trigger))); tr.appendChild(cell(bkPx(r.stop)));
         tr.appendChild(el("td", { "class": "down" }, "-" + r.risk_pct.toFixed(1) + "%")); tr.appendChild(el("td", { style: "font-weight:700" }, q ? q.toLocaleString("en-IN") : "-")); tr.appendChild(cell(q ? inr(q * r.trigger) : "-"));
         tr.appendChild(r.vr === null || r.vr === undefined ? cell("-", true) : el("td", r.vr >= 1.5 ? { style: "font-weight:700" } : null, r.vr.toFixed(1) + "\u00D7"));
-        var oc = bkRowChart(tr, r.symbol, "11", { kind: r.kind, sig: null, ent: null, entry: r.trigger, stop: r.stop, ext: null });
+        bkRowChart(tr, r.symbol, "11", { kind: r.kind, sig: null, ent: null, entry: r.trigger, stop: r.stop, ext: null }, "set");
         $("bkSetRows").appendChild(tr);
-        if (state.bkCharts !== false) oc.show();                                     // the charts of today's orders are open unless the user closed them
       });
-      $("bkHeldCount").textContent = String(S.held.length); state.bkHeldCtl = [];
+      $("bkHeldCount").textContent = String(S.held.length);
       if (!S.held.length) { var t1 = el("tr"); t1.appendChild(el("td", { colspan: "10", "class": "mute" }, "Nothing held.")); $("bkHeldRows").appendChild(t1); }
       S.held.forEach(function (r, i) {
         var tr = el("tr");
@@ -2224,7 +2245,7 @@
         tr.appendChild(cell(shortDate(r.entry_date) + " " + r.entry_date.slice(2, 4))); tr.appendChild(cell(bkPx(r.entry))); tr.appendChild(cell(bkPx(r.stop))); tr.appendChild(cell(bkPx(r.last))); tr.appendChild(pc(r.pnl_pct));
         tr.appendChild(cell(bkPx(r.ema20))); tr.appendChild(el("td", { "class": r.sell_next_open ? "down" : "" }, r.sell_next_open ? "Closed under the 20-day EMA - sell at the next open" : "Holding"));
         var e0 = Math.round((Date.parse(r.entry_date + "T00:00:00Z") - Date.UTC(2000, 0, 1)) / 864e5);
-        state.bkHeldCtl.push(bkRowChart(tr, r.symbol, "10", { kind: r.kind, sig: e0 - 1, ent: e0, entry: r.entry, stop: r.stop, ext: null }));
+        bkRowChart(tr, r.symbol, "10", { kind: r.kind, sig: e0 - 1, ent: e0, entry: r.entry, stop: r.stop, ext: null }, "held");
         $("bkHeldRows").appendChild(tr);
       });
       return;
@@ -2258,7 +2279,7 @@
       tr.appendChild(cell(String(i + 1), true)); tr.appendChild(cell(kindName(r[BK.k]))); tr.appendChild(el("td", { style: "font-weight:700" }, sym)); tr.appendChild(cell(dd(r[BK.ent]))); tr.appendChild(cell(bkPx(r[BK.entry]))); tr.appendChild(cell(bkPx(r[BK.stop])));
       tr.appendChild(cell(open ? "held" : dd(r[BK.ext]), open)); tr.appendChild(cell(bkPx(r[BK.exit]) + (open ? " (last)" : ""))); tr.appendChild(pc(r[BK.pct], 2)); tr.appendChild(cell(r[BK.held] + " sessions"));
       tr.appendChild(el("td", { "class": open ? "" : r[BK.out] === 0 ? "down" : cls(r[BK.pct]) }, open ? "Still held" : r[BK.out] === 0 ? "Stopped" : "Exit rule"));
-      bkRowChart(tr, sym, "11", { kind: d.kinds[r[BK.k]], sig: r[BK.sig], ent: r[BK.ent], entry: r[BK.entry], stop: r[BK.stop], ext: open ? null : r[BK.ext], exit: r[BK.exit], out: r[BK.out] });
+      bkRowChart(tr, sym, "11", { kind: d.kinds[r[BK.k]], sig: r[BK.sig], ent: r[BK.ent], entry: r[BK.entry], stop: r[BK.stop], ext: open ? null : r[BK.ext], exit: r[BK.exit], out: r[BK.out] }, "hist");
       $("bkHistRows").appendChild(tr);
     });
   }
@@ -2347,7 +2368,7 @@
       var open = null;
       var hide = function () { if (open) { open.remove(); open = null; if (athCur === i) athCur = -1; } };
       var show = function () {
-        if (open) return; athCur = i;
+        if (open) return; athCur = i; bkCur = null;
         open = el("tr"); var td = el("td", { colspan: colspan, "class": "cr" }); td.appendChild(athNavBar(i)); td.appendChild(athChart(r));
         td.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px" }, r.symbol + " closed at " + paPx(r.price) + ", " + (r.pct_below >= 0 ? "at its high" : Math.abs(r.pct_below).toFixed(1) + "% under its high of " + paPx(r.ath)) + (r.sector ? " \u00B7 " + r.sector : "") + ". The high was made " + (r.days_since === 0 ? "today" : r.days_since + (r.days_since === 1 ? " session ago" : " sessions ago")) + "."));
         open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
@@ -2614,7 +2635,7 @@
       var hide = function () { if (open) { open.remove(); open = null; if (smaCur === i) smaCur = -1; } };
       var show = function () {
         if (open) return;
-        smaCur = i;
+        smaCur = i; bkCur = null;
         open = el("tr"); var td = el("td", { colspan: colspan, "class": "cr" }); td.appendChild(smaNavBar(i)); td.appendChild(smaChart(r)); td.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px" }, noN(r.reason))); open.appendChild(td); tr.parentNode.insertBefore(open, tr.nextSibling);
       };
       var toggle = function () { if (open) hide(); else show(); };
@@ -3689,6 +3710,7 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && (state.sel || state.paSel || state.paHist)) closeOi(); if (state.paHist && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); stepHist(e.key === "ArrowLeft" ? -1 : 1); }
     if (state.paSel && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); paStep(e.key === "ArrowLeft" ? -1 : 1, e.key === "ArrowLeft" ? "paPrev" : "paNext"); }
     else if (athCur >= 0 && !state.paHist && !state.sel && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || "") && athCtl[athCur]) { e.preventDefault(); athGo(athCur, e.key === "ArrowLeft" ? -1 : 1); }
+    else if (bkCur && state.mode === "swing" && !state.paHist && !state.sel && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || "")) { e.preventDefault(); bkGo(e.key === "ArrowLeft" ? -1 : 1); }
     else if (smaCur >= 0 && !state.paHist && !state.sel && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || "") && smaCtl[smaCur]) { e.preventDefault(); smaGo(smaCur, e.key === "ArrowLeft" ? -1 : 1); } });   // a chart open in the SMA list: the arrows step through it like the Next / Previous buttons
 
   /* ---------------------------------------------------------------- Update data: run the nightly builds by hand.
@@ -3839,8 +3861,6 @@
   [["bkStrat", "value"], ["bkKind", "value"], ["bkYear", "value"], ["bkResult", "value"], ["bkSort", "value"], ["bkShow", "value"]].forEach(function (c) { $(c[0]).addEventListener("change", function (e) { state[c[0]] = e.target[c[1]]; if (c[0] === "bkStrat") { state.bkKind = "all"; } save(); renderBook(); }); });
   $("bkCap").addEventListener("change", function (e) { var v = parseFloat(e.target.value); state.bkCap = v > 0 ? v : 500000; save(); renderBook(); });
   $("bkViewLive").addEventListener("click", function () { state.bkView = "live"; save(); renderBook(); });
-  $("bkChartsBtn").addEventListener("click", function () { state.bkCharts = state.bkCharts === false; renderBook(); });
-  $("bkHeldAll").addEventListener("click", function () { var open = $("bkHeldAll").textContent === "Open all charts"; (state.bkHeldCtl || []).forEach(function (c) { if (open) c.show(); else c.hide(); }); $("bkHeldAll").textContent = open ? "Close all charts" : "Open all charts"; });
   $("bkViewHist").addEventListener("click", function () { state.bkView = "hist"; save(); renderBook(); });
   $("bkCopy").addEventListener("click", function () {
     var syms = (state.bkShown || []).filter(function (x, i, a) { return a.indexOf(x) === i; }), msg = $("bkCopyMsg");
