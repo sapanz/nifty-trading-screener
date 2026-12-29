@@ -293,7 +293,7 @@
   <section id="bookSec" aria-labelledby="bkH" hidden>
     <h2 id="bkH">Momentum book <small id="bkCount"></small></h2>
     <div class="controls">
-      <label>Strategy <select id="bkStrat" aria-label="Which strategy"><option value="PG">Power Gap</option><option value="MB">Momentum burst</option><option value="VCP">Tight-base breakout</option><option value="BOOK">Combined book</option></select></label>
+      <label>Strategy <select id="bkStrat" aria-label="Which strategy"><option value="PG">Power Gap</option><option value="MB">Momentum burst</option><option value="VCP">Tight-base breakout</option><option value="BOOK">Combined book</option><option value="WK">Weekly setups</option></select></label>
       <div class="mode" role="group" aria-label="Today or the backtest"><button type="button" id="bkViewLive" aria-pressed="true">Today</button><button type="button" id="bkViewHist" aria-pressed="false">Backtest</button></div>
       <label>Capital &#8377; <input type="number" id="bkCap" min="10000" step="10000" value="500000" aria-label="Capital in rupees" style="width:9em"></label>
       <div class="mode bkLive" role="group" aria-label="Copy the list"><button type="button" id="bkCopy" title="Copies the stocks with an order for the next session as NSE:SYMBOL-EQ, comma separated (the FYERS symbol format)">Copy for FYERS</button></div>
@@ -304,7 +304,7 @@
       <h3 class="tdSub">Orders for the next session <small id="bkSetCount"></small></h3>
       <div class="tablewrap"><table id="bkSetTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Close</th><th id="bkBuyTh" title="A buy-stop for the next session only">Buy above</th><th>Stop</th><th title="From the buy price to the stop">Risk</th><th title="Shares for your capital at this strategy's risk per trade (capped at its largest position)">Shares</th><th>Amount</th><th title="The signal session's volume against its 20-session average">Volume</th><th id="bkNeedTh" title="Combined book: the breakout session must trade at least this many shares (1.5 x its 20-session average) - check it near the close" hidden>Volume needed</th></tr></thead><tbody id="bkSetRows"></tbody></table></div>
       <h3 class="tdSub">Held <small id="bkHeldCount"></small></h3>
-      <div class="tablewrap"><table id="bkHeldTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th>Bought on</th><th>Entry</th><th>Stop</th><th>Last close</th><th>Open P&amp;L</th><th title="Sold at the next open after a close under it">20-day EMA</th><th>Status</th></tr></thead><tbody id="bkHeldRows"></tbody></table></div>
+      <div class="tablewrap"><table id="bkHeldTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th>Bought on</th><th>Entry</th><th>Stop</th><th>Last close</th><th>Open P&amp;L</th><th id="bkExitTh" title="Sold at the next open after a close under it">20-day EMA</th><th>Status</th></tr></thead><tbody id="bkHeldRows"></tbody></table></div>
     </div>
     <div class="bkHist" hidden>
       <div id="bkAcct" class="momBanner"></div>
@@ -2066,6 +2066,7 @@
     PG: "Power Gap: the stock opens 8%+ above the previous close, clears its 60-session high and closes in the upper half of the day. Buy the next session above that day's high; stop under its low (at most 10% away); sell at the next open after a close under the 20-day EMA.",
     MB: "Momentum burst: a top-2% mover over 1 or 3 months with an average daily range of 4%+, in a tight 5-session flag (12% or less) above its rising 10/20-day EMAs. Buy above the flag's high; stop under its low (at most 8%); sell at the next open after a close under the 20-day EMA.",
     VCP: "Tight-base breakout: close > 50 > 150 > 200-day averages (the 200-day rising), within 25% of the 52-week high, relative strength in the top 10%, a 10-session base 12% deep or less and narrower than before. Buy above the base high; stop under the base low (at most 8%); sell at the next open after a close under the 20-day EMA.",
+    WK: "Weekly setups (weekly chart, stocks under Rs 1,000): a weekly momentum burst - a top-2% mover over 3 or 6 months, its weekly range 6%+ on average, a tight 2-4 week flag (12% or less) above the rising 10-week EMA - or a weekly trend template + tight base - above the rising 10-, 30- and 40-week averages, relative strength in the top 10%, within 25% of the 52-week high, a 5-week base 15% deep or less and narrower than the 15 weeks before. Read after the week's close; the buy-stop is live all the next week; stop under the flag / base (at most 10% / 12%); sold at the next open after a WEEKLY close under the 10-week EMA. Check once a week after Friday's close.",
     BOOK: "Combined book: the three setups plus the high-range leaders and the swing crossover (quality), one position per stock, run as one account. The three setups are taken only with quality: the stock under Rs 1,000, and on the breakout session the volume at least 1.5x its 20-session average (the Volume needed column) and the close still above the buy level - so they are bought AT THAT CLOSE, not on the intraday break."
   };
   function bkPx(v) { return paPx(v); }
@@ -2152,6 +2153,62 @@
     nav.appendChild(el("span", null, (i + 1) + " of " + n + " in this list" + (i < n - 1 ? " \u00B7 next: " + L[i + 1].sym : "") + " \u00B7 the arrow keys work too"));
     return nav;
   }
+  /* The weekly setups' chart: weekly candles (built from the daily file), the 10-week EMA exit line, the flag (weekly momentum burst) or the base and the wider range before it with the
+     30-week average (weekly tight base), the buy, the stop and the exit. Returns { svg, why } like bkChart. */
+  function bkWeeklyChart(raw, tr) {
+    var W = [], wk = null;
+    raw.o.forEach(function (d, i) { var k = Math.floor((d - 2) / 7), c = raw.c[i]; if (k !== wk) { W.push({ k: k, d0: d, d1: d, o: c[0], h: c[1], l: c[2], c: c[3] }); wk = k; } else { var w = W[W.length - 1]; w.d1 = d; w.h = Math.max(w.h, c[1]); w.l = Math.min(w.l, c[2]); w.c = c[3]; } });
+    var n = W.length, wc = W.map(function (w) { return w.c; }), e10 = bkEma(wc, 10), e20 = bkEma(wc, 20), s30 = bkSma(wc, 30);
+    var wof = function (day) { var k = Math.floor((day - 2) / 7); for (var i = n - 1; i >= 0; i--) if (W[i].k <= k) return i; return 0; };
+    var si = tr.sig === null || tr.sig === undefined ? n - 1 : wof(tr.sig), ei = tr.ent !== null && tr.ent !== undefined ? wof(tr.ent) : null, xi = tr.ext !== null && tr.ext !== undefined ? wof(tr.ext) : null;
+    var a = Math.max(0, si - 40), b = Math.min(n - 1, Math.max(xi === null ? si : xi, ei === null ? si : ei) + 3);
+    var m = b - a + 1, Wd = 720, H = 300, L = 52, R = 150, T = 12, B = 22, pw = Wd - L - R, ph = H - T - B, lo = Infinity, hi = -Infinity;
+    for (var q = a; q <= b; q++) { lo = Math.min(lo, W[q].l); hi = Math.max(hi, W[q].h); }
+    [tr.entry, tr.stop].forEach(function (v) { if (v) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+    var pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+    var y = function (v) { return T + (hi - v) / (hi - lo) * ph; }, x = function (i) { return L + (i - a + 0.5) / (m + 2) * pw; }, cw = pw / (m + 2) * 0.62, right = Wd - R;
+    var svg = svgEl("svg", { viewBox: "0 0 " + Wd + " " + H, role: "img", "aria-label": "Weekly candles with the setup, the 10-week EMA, the buy, the stop and the exit" });
+    for (var g = 0; g <= 4; g++) { var gv = lo + (hi - lo) * g / 4; svg.appendChild(svgEl("line", { x1: L, x2: right, y1: y(gv), y2: y(gv), stroke: "var(--line)" })); svg.appendChild(svgEl("text", { x: L - 4, y: y(gv) + 4, "text-anchor": "end" }, gv.toFixed(gv >= 1000 ? 0 : 1))); }
+    for (var sl = a + 1; sl <= b; sl += Math.max(1, Math.ceil(m / 6))) { var iso = dayIso(W[sl].d1); svg.appendChild(svgEl("text", { x: x(sl), y: H - 7, "text-anchor": "middle" }, shortDate(iso) + " " + iso.slice(2, 4))); }
+    var box = function (i0, i1, top, bot, col, label) {
+      svg.appendChild(svgEl("rect", { x: x(i0) - cw, y: y(top), width: x(i1) - x(i0) + 2 * cw, height: Math.max(y(bot) - y(top), 2), fill: col, "fill-opacity": "0.13", stroke: col, "stroke-dasharray": "4 3" }));
+      svg.appendChild(svgEl("text", { x: x(i1) + cw, y: y(top) - 4, "text-anchor": "end", style: "fill:" + col + ";font-weight:700" }, label));
+    };
+    var line = function (arr, col, wdt, dash) { var path = "", pen = false; for (var q2 = a; q2 <= b; q2++) { if (arr[q2] === null || arr[q2] === undefined || arr[q2] < lo || arr[q2] > hi) { pen = false; continue; } path += (pen ? "L" : "M") + x(q2) + " " + y(arr[q2]); pen = true; } if (path) svg.appendChild(svgEl("path", { d: path, fill: "none", stroke: col, "stroke-width": wdt, "stroke-dasharray": dash || "" })); };
+    var why = "";
+    if (tr.kind === "WMB") {
+      var nW = 0, fh = 0, fl = 0;
+      for (var k2 = 2; k2 <= 4 && si - k2 + 1 >= 0; k2++) { var h2 = -Infinity, l2 = Infinity; for (var j = si - k2 + 1; j <= si; j++) { h2 = Math.max(h2, W[j].h); l2 = Math.min(l2, W[j].l); } if ((h2 - l2) / h2 * 100 <= 12) { nW = k2; fh = h2; fl = l2; break; } }
+      if (nW) box(si - nW + 1, si, fh, fl, "var(--accent)", nW + "-week flag " + ((fh - fl) / fh * 100).toFixed(1) + "%");
+      line(e20, "#2f9e9e", "1.3", "4 3");
+      var r13 = si >= 13 ? (wc[si] / wc[si - 13] - 1) * 100 : null;
+      why = "Weekly momentum burst: up " + (r13 === null ? "-" : r13.toFixed(0)) + "% in 13 weeks (a top-2% mover), then a tight " + (nW ? nW + "-week flag of " + ((fh - fl) / fh * 100).toFixed(1) + "%" : "flag") + " that held the rising 10-week (orange) and 20-week (teal) EMAs. The buy is just above the flag's high, live all the next week; the stop just under its low.";
+    } else {
+      var bh = -Infinity, bl = Infinity, ph2 = -Infinity, pl2 = Infinity;
+      for (var q3 = Math.max(0, si - 4); q3 <= si; q3++) { bh = Math.max(bh, W[q3].h); bl = Math.min(bl, W[q3].l); }
+      for (var q4 = Math.max(0, si - 19); q4 <= si - 5; q4++) { ph2 = Math.max(ph2, W[q4].h); pl2 = Math.min(pl2, W[q4].l); }
+      if (si >= 19) box(si - 19, si - 5, ph2, pl2, "#8a63d2", "Earlier 15 weeks " + ((ph2 - pl2) / ph2 * 100).toFixed(0) + "%");
+      box(Math.max(0, si - 4), si, bh, bl, "var(--accent)", "5-week base " + ((bh - bl) / bh * 100).toFixed(1) + "%");
+      line(s30, "#8a8f98", "1.3", "2 3");
+      why = "Weekly trend template + tight base: a leader above its rising 10-, 30- (grey) and 40-week averages whose last 5 weeks tightened into a " + ((bh - bl) / bh * 100).toFixed(1) + "% base after a " + (si >= 19 ? ((ph2 - pl2) / ph2 * 100).toFixed(0) + "% range" : "wider range") + " in the 15 weeks before. The buy is just above the base's high, live all the next week; the stop just under its low.";
+    }
+    line(e10, "#d9822b", "1.8");
+    for (var i = a; i <= b; i++) {
+      var w = W[i], col = w.c >= w.o ? "var(--up)" : "var(--down)";
+      svg.appendChild(svgEl("line", { x1: x(i), x2: x(i), y1: y(w.h), y2: y(w.l), stroke: col }));
+      svg.appendChild(svgEl("rect", { x: x(i) - cw / 2, y: y(Math.max(w.o, w.c)), width: Math.max(cw, 0.8), height: Math.max(Math.abs(y(w.o) - y(w.c)), 1), fill: col }));
+    }
+    var from = x(ei === null ? si : ei);
+    var hl = function (v, col, label) { svg.appendChild(svgEl("line", { x1: from, x2: right, y1: y(v), y2: y(v), stroke: col, "stroke-width": "1.3", "stroke-dasharray": "6 3" })); svg.appendChild(svgEl("text", { x: right + 4, y: y(v) + 4, style: "fill:" + col + ";font-weight:700" }, label + " " + bkPx(v))); };
+    if (tr.entry) hl(tr.entry, "var(--ink)", ei === null ? "Buy above" : "Bought");
+    if (tr.stop) hl(tr.stop, "var(--down)", "Stop");
+    if (ei !== null) { svg.appendChild(svgEl("circle", { cx: x(ei), cy: y(tr.entry), r: 5, fill: "var(--accent)", stroke: "var(--bg)", "stroke-width": "1.5" })); svg.appendChild(svgEl("text", { x: x(ei) - 7, y: y(tr.entry) + 18, "text-anchor": "end", style: "fill:var(--accent);font-weight:700" }, "Buy")); }
+    if (xi !== null) { var sc0 = tr.exit >= tr.entry ? "var(--up)" : "var(--down)"; svg.appendChild(svgEl("circle", { cx: x(xi), cy: y(tr.exit), r: 5, fill: sc0, stroke: "var(--bg)", "stroke-width": "1.5" })); svg.appendChild(svgEl("text", { x: x(xi) + 8, y: y(tr.exit) + (tr.out === 0 ? 30 : 18), style: "fill:" + sc0 + ";font-weight:700" }, (tr.out === 0 ? "Stopped " : "Sold ") + bkPx(tr.exit) + " (" + ((tr.exit / tr.entry - 1) * 100).toFixed(1) + "%)")); }
+    svg.appendChild(svgEl("rect", { x: L + 6, y: T + ph - 9, width: 14, height: 3, fill: "#d9822b" })); svg.appendChild(svgEl("text", { x: L + 26, y: T + ph - 4, style: "fill:#d9822b;font-weight:600" }, "10-week EMA - a weekly close under it sells the trade"));
+    if (xi !== null) why += " Exit: " + (tr.out === 0 ? "the stop was hit" : "a weekly close under the 10-week EMA, sold at the next open") + " after " + (xi - ei) + (xi - ei === 1 ? " week." : " weeks.");
+    else if (ei !== null) why += " Still held: it is sold at the next open after a weekly close under the orange line (now " + bkPx(e10[n - 1]) + ").";
+    return { svg: svg, why: why };
+  }
   function bkRowChart(tr, sym, colspan, spec, list) {
     var openRow = null, i = bkCtl[list].length;
     var hide = function () { if (openRow) { openRow.remove(); openRow = null; if (bkCur && bkCur.list === list && bkCur.i === i) bkCur = null; } };
@@ -2165,7 +2222,7 @@
         var wrap = tr.closest(".tablewrap"), wdt = Math.max(320, Math.min((wrap ? wrap.clientWidth : 900) - 28, 1000));
         var box = el("div", { style: "position:sticky;left:0;width:" + wdt + "px" });                // the chart stays the width of the screen however wide the table is
         box.appendChild(bkNavBar(list, i));
-        var ch = bkChart(raw, spec); ch.svg.style.width = "100%"; box.appendChild(ch.svg); if (ch.why) box.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px;white-space:normal" }, ch.why)); td.appendChild(box);
+        var ch = (spec.kind === "WMB" || spec.kind === "WVCP") ? bkWeeklyChart(raw, spec) : bkChart(raw, spec); ch.svg.style.width = "100%"; box.appendChild(ch.svg); if (ch.why) box.appendChild(el("div", { "class": "oiNote", style: "margin-top:6px;white-space:normal" }, ch.why)); td.appendChild(box);
       };
       state.bkC = state.bkC || {};
       if (state.bkC[sym]) done(state.bkC[sym]);
@@ -2205,7 +2262,7 @@
     var sec = $("bookSec"); if (state.mode !== "swing") { sec.hidden = true; return; }
     sec.hidden = false;
     var d = state.book; state.bkShown = [];
-    if (!state.bkStrat || ["PG", "MB", "VCP", "BOOK"].indexOf(state.bkStrat) < 0) state.bkStrat = "PG";
+    if (!state.bkStrat || ["PG", "MB", "VCP", "BOOK", "WK"].indexOf(state.bkStrat) < 0) state.bkStrat = "PG";
     var hist = state.bkView === "hist";
     $("bkStrat").value = state.bkStrat; $("bkViewLive").setAttribute("aria-pressed", String(!hist)); $("bkViewHist").setAttribute("aria-pressed", String(hist));
     if (document.activeElement !== $("bkCap")) $("bkCap").value = state.bkCap || 500000;
@@ -2225,8 +2282,8 @@
     if (!hist) {
       if (!S.setups.length) { var t0 = el("tr"); t0.appendChild(el("td", { colspan: state.bkStrat === "BOOK" ? "12" : "11", "class": "mute" }, d.market_ok ? "No setup at the last close." : "The market gate is off: no new orders.")); $("bkSetRows").appendChild(t0); }
       $("bkSetCount").textContent = String(S.setups.length);
-      var qual = state.bkStrat === "BOOK"; $("bkNeedTh").hidden = !qual;
-      $("bkBuyTh").textContent = qual ? "Buy at the close if above" : "Buy above"; $("bkBuyTh").title = qual ? "Wait for the breakout session's close: buy only if it closes above this level on the volume needed" : "A buy-stop for the next session only";
+      var qual = state.bkStrat === "BOOK", weekly = state.bkStrat === "WK"; $("bkNeedTh").hidden = !qual; $("bkExitTh").textContent = weekly ? "10-week EMA" : "20-day EMA";
+      $("bkBuyTh").textContent = qual ? "Buy at the close if above" : weekly ? "Buy above (all week)" : "Buy above"; $("bkBuyTh").title = qual ? "Wait for the breakout session's close: buy only if it closes above this level on the volume needed" : "A buy-stop for the next session only";
       S.setups.forEach(function (r, i) {
         var q = bkShares(cap, st, r.trigger, r.stop), tr = el("tr");
         state.bkShown.push(r.symbol);
@@ -2246,9 +2303,9 @@
         var tr = el("tr");
         tr.appendChild(cell(String(i + 1), true)); tr.appendChild(cell(d.names[r.kind] || r.kind)); tr.appendChild(el("td", { style: "font-weight:700" }, r.symbol));
         tr.appendChild(cell(shortDate(r.entry_date) + " " + r.entry_date.slice(2, 4))); tr.appendChild(cell(bkPx(r.entry))); tr.appendChild(cell(bkPx(r.stop))); tr.appendChild(cell(bkPx(r.last))); tr.appendChild(pc(r.pnl_pct));
-        tr.appendChild(cell(bkPx(r.ema20))); tr.appendChild(el("td", { "class": r.sell_next_open ? "down" : "" }, r.sell_next_open ? "Closed under the 20-day EMA - sell at the next open" : "Holding"));
+        tr.appendChild(cell(bkPx(r.ema20))); tr.appendChild(el("td", { "class": r.sell_next_open ? "down" : "" }, r.sell_next_open ? "Closed under the " + (r.exit_line || "20-day EMA") + " - sell at the next open" : "Holding"));
         var e0 = Math.round((Date.parse(r.entry_date + "T00:00:00Z") - Date.UTC(2000, 0, 1)) / 864e5);
-        bkRowChart(tr, r.symbol, "10", { kind: r.kind, sig: e0 - 1, ent: e0, entry: r.entry, stop: r.stop, ext: null }, "held");
+        bkRowChart(tr, r.symbol, "10", { kind: r.kind, sig: (r.kind === "WMB" || r.kind === "WVCP") ? e0 - 7 : e0 - 1, ent: e0, entry: r.entry, stop: r.stop, ext: null }, "held");
         $("bkHeldRows").appendChild(tr);
       });
       return;

@@ -30,8 +30,12 @@ from signals import sma_support
 
 EPOCH = pd.Timestamp("2000-01-01")
 COST_PCT = 0.10
-KINDS = ("EP", "MB", "VCP", "LD", "SX")
-NAMES = {"EP": "Episodic pivot", "MB": "Momentum burst", "VCP": "Trend template + tight base", "LD": "High-range leader", "SX": "Swing crossover (quality)"}
+KINDS = ("EP", "MB", "VCP", "LD", "SX", "WMB", "WVCP")
+NAMES = {"EP": "Episodic pivot", "MB": "Momentum burst", "VCP": "Trend template + tight base", "LD": "High-range leader", "SX": "Swing crossover (quality)",
+         "WMB": "Weekly momentum burst", "WVCP": "Weekly trend template + tight base"}
+# The weekly setups (Dec 2026): signals on COMPLETED weekly candles, the buy-stop live through the next week, stops and fills on daily bars, out at the next open after a weekly
+# close under the 10-week EMA; only stocks under WEEKLY_PRICE_MAX at the signal week's close (research: about +38% a year from 2023 with a -15% worst drawdown, no volume rule).
+WEEKLY_PRICE_MAX = 1000.0
 P = dict(ep_gap=0.08, ep_look=60, ep_stop=10.0, mb_rank=0.98, adr_min=4.0, flag_n=5, flag_max=12.0, vcp_rs=0.90, base=10, wide=40, tight_max=12.0, contract=0.6, max_stop=8.0, trail=20,
          risk=1.5, slots=15, max_pos=40.0, dd_half=8.0, dd_quarter=15.0)
 ROBUST_RUNS = 10         # the account re-run with the same-day ties shuffled, for the range shown next to the result
@@ -45,8 +49,84 @@ def context(frames: dict[str, pd.DataFrame]) -> dict:
     idx = (1 + ret.mean(axis=1).fillna(0)).cumprod()
     s50 = idx.rolling(50).mean()
     rs = ((close / close.shift(126) - 1).rank(axis=1, pct=True) * 0.6 + (close / close.shift(252) - 1).rank(axis=1, pct=True) * 0.4).rank(axis=1, pct=True)
+    wclose = close.resample("W-FRI").last()
+    wrank = lambda n: (wclose / wclose.shift(n) - 1).rank(axis=1, pct=True)            # noqa: E731
     return {"market_up": (idx > s50) & (s50 > s50.shift(10)), "index": idx, "rs": rs,
-            "r21": (close / close.shift(21) - 1).rank(axis=1, pct=True), "r63": (close / close.shift(63) - 1).rank(axis=1, pct=True)}
+            "r21": (close / close.shift(21) - 1).rank(axis=1, pct=True), "r63": (close / close.shift(63) - 1).rank(axis=1, pct=True),
+            "w13": wrank(13), "w26": wrank(26), "wrs": (wrank(26) * 0.6 + wrank(52) * 0.4).rank(axis=1, pct=True)}
+
+
+def _weekly(df: pd.DataFrame, sym: str, ctx: dict) -> dict:
+    """The stock's weekly candles (Friday-stamped) and what the weekly setups read from them; `wk_of` maps every daily bar to its week."""
+    dates = pd.DatetimeIndex(df.index).normalize()
+    w = df.set_axis(dates).resample("W-FRI").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    wd = w.index
+    wO, wH, wL, wC = (w[k].to_numpy(float) for k in ("open", "high", "low", "close"))
+    col = lambda name: ctx[name][sym].reindex(wd).to_numpy(float) if sym in ctx[name] else np.full(len(wd), np.nan)      # noqa: E731
+    return {"wd": wd, "wO": wO, "wH": wH, "wL": wL, "wC": wC, "e10": pd.Series(wC).ewm(span=10, adjust=False).mean().to_numpy(), "e20": pd.Series(wC).ewm(span=20, adjust=False).mean().to_numpy(),
+            "s10": pd.Series(wC).rolling(10).mean().to_numpy(), "s30": pd.Series(wC).rolling(30).mean().to_numpy(), "s40": pd.Series(wC).rolling(40).mean().to_numpy(),
+            "hi52": pd.Series(wH).rolling(52).max().to_numpy(), "wr": pd.Series((wH / wL - 1) * 100).rolling(10).mean().to_numpy(),
+            "r13": col("w13"), "r26": col("w26"), "rs": col("wrs"), "wk_of": np.searchsorted(wd.values, dates.values, side="left"),
+            "mk": [bool(ctx["market_up"].asof(d)) if len(ctx["market_up"]) else False for d in wd]}
+
+
+def weekly_setup_at(W: dict, k: int, kind: str) -> dict | None:
+    """The weekly setup of `kind` ("WMB" / "WVCP") on the completed week k: {trigger, stop} for the next week, or None (also without the market gate or at WEEKLY_PRICE_MAX and above)."""
+    if k < 45 or not W["mk"][k] or not W["wC"][k] < WEEKLY_PRICE_MAX:
+        return None
+    wH, wL, wC, e10, e20 = W["wH"], W["wL"], W["wC"], W["e10"], W["e20"]
+    if kind == "WMB":
+        if not ((W["r13"][k] >= 0.98 or W["r26"][k] >= 0.98) and W["wr"][k] >= 6):
+            return None
+        for n in (2, 3, 4):
+            fh, fl = wH[k - n + 1:k + 1].max(), wL[k - n + 1:k + 1].min()
+            if (fh - fl) / fh * 100 <= 12 and fl >= min(e10[k], e20[k]) * 0.98 and e10[k] > e20[k]:
+                return {"kind": "WMB", "trigger": fh * 1.001, "stop": max(fl * 0.999, fh * 1.001 * 0.90), "weeks": n}
+        return None
+    s10, s30, s40 = W["s10"], W["s30"], W["s40"]
+    if np.isnan(s40[k - 4]) or np.isnan(W["hi52"][k]):
+        return None
+    if not (wC[k] > s10[k] > s30[k] > s40[k] and s40[k] > s40[k - 4] and W["rs"][k] >= 0.90 and wC[k] >= 0.75 * W["hi52"][k]):
+        return None
+    bh, bl = wH[k - 4:k + 1].max(), wL[k - 4:k + 1].min()
+    ph = wH[k - 19:k - 4].max() - wL[k - 19:k - 4].min()
+    if (bh - bl) / bh * 100 <= 15 and (bh - bl) <= 0.6 * ph and wC[k] >= bh * 0.95:
+        return {"kind": "WVCP", "trigger": bh * 1.001, "stop": max(bl * 0.999, bh * 1.001 * 0.88), "weeks": 5}
+    return None
+
+
+def weekly_trades(a: dict, W: dict, kind: str) -> list[dict]:
+    """Every trade of one weekly setup in one stock: a setup on week k, filled in week k+1 above the trigger (the first session that trades through it, at the trigger or the open), the
+    stop on daily bars (a gap fills at the open; on the entry day only a close under it counts), out at the next open after a weekly close under the 10-week EMA (from the 4th session)."""
+    O, H, L, C, n = a["o"], a["h"], a["l"], a["c"], a["n"]
+    wk_of, wC, e10 = W["wk_of"], W["wC"], W["e10"]
+    out, busy = [], -1
+    for k in range(45, len(wC) - 1):
+        st = weekly_setup_at(W, k, kind)
+        if st is None:
+            continue
+        days = np.flatnonzero(wk_of == k + 1)
+        e = next((int(d) for d in days if H[d] > st["trigger"]), None)
+        if e is None or e <= busy:
+            continue
+        entry, stop = max(O[e], st["trigger"]), st["stop"]
+        ext, px, why = n - 1, C[n - 1], 2
+        if C[e] <= stop:
+            ext, px, why = e, C[e], 0
+        else:
+            for d in range(e + 1, n):
+                if O[d] <= stop:
+                    ext, px, why = d, O[d], 0; break
+                if L[d] <= stop:
+                    ext, px, why = d, stop, 0; break
+                j = wk_of[d]
+                if d + 1 < n and wk_of[d + 1] != j and j < len(wC) and d - e >= 3 and wC[j] < e10[j]:
+                    ext, px, why = d + 1, O[d + 1], 1; break
+        sig = int(np.flatnonzero(wk_of == k)[-1])
+        out.append({"kind": kind, "sig": sig, "ent": e, "entry": float(entry), "stop": float(stop), "ext": ext, "exit": float(px), "out": why,
+                    "pct": float((px / entry - 1) * 100 - COST_PCT), "held": int(ext - e), "vr": None})
+        busy = ext if why != 2 else n
+    return out
 
 
 def _arrays(df: pd.DataFrame, sym: str, ctx: dict) -> dict:
@@ -206,6 +286,7 @@ STRATS = {                                                                      
     "MB": {"name": "Momentum burst", "kind": "MB", "settings": {"risk": 1.0, "slots": 10, "max_pos": 40.0, "lev": 2.0}},
     "VCP": {"name": "Tight-base breakout", "kind": "VCP", "settings": {"risk": 1.0, "slots": 15, "max_pos": 40.0, "lev": 1.5}},
     "BOOK": {"name": "Combined book", "kind": None, "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}, "quality": True},
+    "WK": {"name": "Weekly setups", "kind": "WEEKLY", "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}},
 }
 # The combined book's quality rule for its three setups (Dec 2026 research, 2021-26 and again on 2023-26 alone): take a breakout only when the breakout day's volume is at least
 # VOL_MIN x its 20-day average and the stock's close on the signal day is under PRICE_MAX rupees - known only at the close, so the trade is bought AT THAT CLOSE (and only when the
@@ -224,6 +305,39 @@ def quality_close(a: dict, x: dict) -> dict | None:
     return {**x, "entry": px, "pct": float((x["exit"] / px - 1) * 100 - COST_PCT)}
 
 
+def _weekly_into(v: dict, sym: str, a: dict, W: dict, dates, T: int, sec_info: dict, symbols: list, day) -> None:
+    """The weekly view's rows, positions held and orders for one stock (both weekly setups). The orders come from the last COMPLETED week: for the next week when this week is over
+    (the last candle is a Friday), else for the week now running - still waiting while no session of it has traded through the trigger."""
+    wk_of, wC, e10 = W["wk_of"], W["wC"], W["e10"]
+    done = dates[-1].weekday() == 4
+    k = len(wC) - 1 if done else len(wC) - 2
+    for kind in ("WMB", "WVCP"):
+        tr = weekly_trades(a, W, kind)
+        if tr:
+            if sym not in symbols:
+                symbols.append(sym)
+            idx = symbols.index(sym)
+            for x in tr:
+                v["rows"].append([idx, KINDS.index(kind), day(dates[x["sig"]]), day(dates[x["ent"]]), round(x["entry"], 2), round(x["stop"], 2), day(dates[x["ext"]]), round(x["exit"], 2),
+                                  x["out"], round(x["pct"], 2), x["held"], None])
+            x = tr[-1]
+            if x["out"] == 2:
+                v["held"].append({"symbol": sym, "kind": kind, **sec_info, "entry_date": dates[x["ent"]].strftime("%Y-%m-%d"), "entry": round(x["entry"], 2), "stop": round(x["stop"], 2),
+                                  "last": round(float(a["c"][T]), 2), "pnl_pct": round(float((a["c"][T] / x["entry"] - 1) * 100), 2), "ema20": round(float(e10[-1]), 2), "exit_line": "10-week EMA",
+                                  "sell_next_open": bool(done and T - x["ent"] >= 3 and wC[-1] < e10[-1]), "sessions": int(T - x["ent"])})
+                continue
+        st = weekly_setup_at(W, k, kind) if k >= 0 else None
+        if st is None:
+            continue
+        if not done and any(a["h"][d] > st["trigger"] for d in np.flatnonzero(wk_of == k + 1)):
+            continue                                                             # this week already traded through it (bought, or the setup is spent)
+        trig, stop = float(st["trigger"]), float(st["stop"])
+        v["setups"].append({"symbol": sym, "kind": kind, **sec_info, "close": round(float(a["c"][T]), 2), "trigger": round(trig, 2), "stop": round(stop, 2),
+                            "risk_pct": round((trig - stop) / trig * 100, 2), "to_trigger_pct": round(float((trig / a["c"][T] - 1) * 100), 2), "vr": None,
+                            "rs": None if W["rs"][k] != W["rs"][k] else int(round(float(W["rs"][k]) * 100)), "weeks": st["weeks"],
+                            "valid": "next week" if done else "this week"})
+
+
 def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], now, extra: list[dict] | None = None) -> dict:
     """momentum_book.json: for each of STRATS - today's setups (orders for the next session), the trades still held, every past trade and the account backtest."""
     ctx = context(frames)
@@ -240,7 +354,12 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
         asof = dates[-1] if asof is None or dates[-1] > asof else asof
         sec = sectors.get(sym)
         sec_info = {"fo": sym in fo, "sector": sec, "sector_known": sec in flags, "sector_ok": bool(sec in flags and sma_support._asof(flags[sec]["d"], dates[-1]))}
+        W = None
         for key, cfg in STRATS.items():
+            if cfg["kind"] == "WEEKLY":
+                W = W or _weekly(df, sym, ctx)
+                _weekly_into(out[key], sym, a, W, dates, T, sec_info, symbols, day)
+                continue
             tr = trades(a, cfg["kind"])
             taken = [q for q in (quality_close(a, x) for x in tr) if q] if cfg.get("quality") else tr
             if taken:

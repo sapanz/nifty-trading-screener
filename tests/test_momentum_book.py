@@ -57,7 +57,7 @@ def test_the_account_sizes_from_the_stop_caps_the_position_and_reports_the_month
 def test_build_has_the_four_strategies_with_their_own_sizing_and_the_robust_range():
     frames = {"GAP": _frame(np.linspace(100, 110, 320), gap_at=200), "B": _frame(np.linspace(80, 120, 320)), "C": _frame(np.linspace(60, 70, 320))}
     d = mb.build(frames, {"GAP": "X", "B": "X", "C": "X"}, {"GAP"}, pd.Timestamp("2026-12-20"))
-    assert d["order"] == ["PG", "MB", "VCP", "BOOK"] and d["cols"] == mb.COLS
+    assert d["order"] == ["PG", "MB", "VCP", "BOOK", "WK"] and d["cols"] == mb.COLS
     for k in d["order"]:
         v = d["strategies"][k]
         assert {"setups", "held", "rows", "portfolio", "settings", "name", "kinds"} <= set(v) and v["settings"]["rate"] == 15.0
@@ -112,4 +112,27 @@ def test_the_combined_book_takes_a_setup_only_with_volume_a_price_under_the_line
 def test_the_page_shows_the_combined_books_close_entry_and_the_volume_needed():
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     for needle in ('id="bkNeedTh"', '"Buy at the close if above"', "r.min_volume.toLocaleString", "bought AT THAT CLOSE"):
+        assert needle in p, needle
+
+
+def test_the_weekly_setups_read_completed_weeks_and_trade_on_daily_bars():
+    up = list(np.linspace(100, 300, 330)) + [300.0, 302.0, 301.0, 303.0, 302.0, 301.0, 303.0, 302.0, 304.0, 303.0] + list(np.linspace(305, 360, 40))
+    df = _frame(up)
+    frames = {"UP": df, **{f"F{i}": _frame(np.full(380, 50.0 + i)) for i in range(60)}}
+    ctx = _ctx(frames)
+    a = mb._arrays(df, "UP", ctx)
+    W = mb._weekly(df, "UP", ctx)
+    assert len(W["wC"]) >= 70 and W["wd"][0].weekday() == 4 and (W["wk_of"][1:] >= W["wk_of"][:-1]).all()
+    for kind in ("WMB", "WVCP"):
+        for t in mb.weekly_trades(a, W, kind):
+            assert W["wk_of"][t["ent"]] == W["wk_of"][t["sig"]] + 1                                   # filled in the week after the signal week
+            assert t["entry"] > t["stop"] and t["out"] in (0, 1, 2) and t["ext"] >= t["ent"]
+    assert mb.weekly_setup_at({**W, "wC": W["wC"] * 0 + 2000.0}, 60, "WVCP") is None                    # Rs 1,000 and above are left out
+    assert mb.WEEKLY_PRICE_MAX == 1000.0 and mb.STRATS["WK"]["kind"] == "WEEKLY" and "WMB" in mb.KINDS and "WVCP" in mb.KINDS
+
+
+def test_the_page_has_the_weekly_view_with_weekly_charts():
+    p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('<option value="WK">Weekly setups</option>', "function bkWeeklyChart(raw, tr)", '"Buy above (all week)"', 'id="bkExitTh"', '"10-week EMA - a weekly close under it sells the trade"',
+                   '(spec.kind === "WMB" || spec.kind === "WVCP") ? bkWeeklyChart(raw, spec)'):
         assert needle in p, needle
