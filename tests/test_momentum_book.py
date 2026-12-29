@@ -93,3 +93,23 @@ def test_the_charts_explain_the_setup_and_open_one_at_a_time_with_previous_next_
     for needle in ("function bkEquityChart(P0)", 'id="bkEquity"', "function bkGo(step)", "function bkNavBar(list, i)", "bkGo(e.key === \"ArrowLeft\" ? -1 : 1)", "return { svg: svg, why: why };",
                    '"Gap day +"', '"Flag "', '"Base "', '"Earlier range "', "60-day high", "position:sticky;left:0;width:"):
         assert needle in p, needle
+
+
+def test_the_combined_book_takes_a_setup_only_with_volume_a_price_under_the_line_and_a_close_above_the_buy_level():
+    c = np.array([100.0, 101.0, 106.0, 108.0, 110.0])
+    a = {"c": c}
+    base = {"kind": "MB", "sig": 1, "ent": 2, "entry": 102.0, "stop": 95.0, "ext": 4, "exit": 110.0, "out": 1, "pct": 0.0, "held": 2, "vr": 2.0}
+    q = mb.quality_close(a, base)
+    assert q and q["entry"] == 106.0 and abs(q["pct"] - ((110.0 / 106.0 - 1) * 100 - mb.COST_PCT)) < 1e-9          # bought at the breakout day's close
+    assert mb.quality_close(a, {**base, "vr": 1.2}) is None                                                         # not enough volume
+    assert mb.quality_close(a, {**base, "vr": None}) is None
+    assert mb.quality_close({"c": c * 12}, {**base, "entry": 1224.0, "stop": 1140.0, "exit": 1320.0}) is None       # a stock at Rs 1,000 or more
+    assert mb.quality_close(a, {**base, "entry": 107.0}) is None                                                    # closed back under the buy level
+    assert mb.quality_close(a, {**base, "ext": 2}) is None                                                          # out on the entry day
+    assert mb.STRATS["BOOK"].get("quality") is True and not mb.STRATS["PG"].get("quality") and mb.QUALITY == {"vol_min": 1.5, "price_max": 1000.0}
+
+
+def test_the_page_shows_the_combined_books_close_entry_and_the_volume_needed():
+    p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('id="bkNeedTh"', '"Buy at the close if above"', "r.min_volume.toLocaleString", "bought AT THAT CLOSE"):
+        assert needle in p, needle

@@ -205,8 +205,23 @@ STRATS = {                                                                      
     "PG": {"name": "Power Gap", "kind": "EP", "settings": {"risk": 3.0, "slots": 10, "max_pos": 40.0, "lev": 2.0}},
     "MB": {"name": "Momentum burst", "kind": "MB", "settings": {"risk": 1.0, "slots": 10, "max_pos": 40.0, "lev": 2.0}},
     "VCP": {"name": "Tight-base breakout", "kind": "VCP", "settings": {"risk": 1.0, "slots": 15, "max_pos": 40.0, "lev": 1.5}},
-    "BOOK": {"name": "Combined book", "kind": None, "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}},
+    "BOOK": {"name": "Combined book", "kind": None, "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}, "quality": True},
 }
+# The combined book's quality rule for its three setups (Dec 2026 research, 2021-26 and again on 2023-26 alone): take a breakout only when the breakout day's volume is at least
+# VOL_MIN x its 20-day average and the stock's close on the signal day is under PRICE_MAX rupees - known only at the close, so the trade is bought AT THAT CLOSE (and only when the
+# close is still above the buy-stop level and above the stop). Trade by trade 2024-26: +3.0% against +1.8%; as one account from 2023 about +34% a year against +29%.
+QUALITY = {"vol_min": 1.5, "price_max": 1000.0
+}
+
+
+def quality_close(a: dict, x: dict) -> dict | None:
+    """The combined book's version of a trade (QUALITY): None unless the signal close is under the price line, the breakout day's volume is at least the volume line and that day
+    closed above the buy-stop level and the stop; then bought at that close, with the same stop and exit."""
+    t = x["ent"]
+    px = float(a["c"][t])
+    if a["c"][x["sig"]] >= QUALITY["price_max"] or x["vr"] is None or x["vr"] < QUALITY["vol_min"] or x["ext"] == t or px <= x["stop"] or px < x["entry"]:
+        return None
+    return {**x, "entry": px, "pct": float((x["exit"] / px - 1) * 100 - COST_PCT)}
 
 
 def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], now, extra: list[dict] | None = None) -> dict:
@@ -227,23 +242,27 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
         sec_info = {"fo": sym in fo, "sector": sec, "sector_known": sec in flags, "sector_ok": bool(sec in flags and sma_support._asof(flags[sec]["d"], dates[-1]))}
         for key, cfg in STRATS.items():
             tr = trades(a, cfg["kind"])
-            if tr:
+            taken = [q for q in (quality_close(a, x) for x in tr) if q] if cfg.get("quality") else tr
+            if taken:
                 if sym not in symbols:
                     symbols.append(sym)
                 idx = symbols.index(sym)
-                for x in tr:
+                for x in taken:
                     out[key]["rows"].append([idx, KINDS.index(x["kind"]), day(dates[x["sig"]]), day(dates[x["ent"]]), round(x["entry"], 2), round(x["stop"], 2), day(dates[x["ext"]]),
                                              round(x["exit"], 2), x["out"], round(x["pct"], 2), x["held"], x["vr"]])
-                x = tr[-1]
+                x = taken[-1]
                 if x["out"] == 2:
                     out[key]["held"].append({"symbol": sym, "kind": x["kind"], **sec_info, "entry_date": dates[x["ent"]].strftime("%Y-%m-%d"), "entry": round(x["entry"], 2),
                                              "stop": round(x["stop"], 2), "last": round(float(a["c"][T]), 2), "pnl_pct": round(float((a["c"][T] / x["entry"] - 1) * 100), 2),
                                              "ema20": round(float(a["e20"][T]), 2), "sell_next_open": bool(T - x["ent"] >= 2 and a["c"][T] < a["e20"][T]), "sessions": int(T - x["ent"])})
             if not (tr and tr[-1]["out"] == 2):
                 st = setup_at(a, T, cfg["kind"])
+                if st is not None and cfg.get("quality") and not a["c"][T] < QUALITY["price_max"]:
+                    st = None                                                           # the combined book leaves out the stocks priced at the line or above
                 if st is not None:
                     trig = float(st["trigger"]); stop = _stop(trig, st)
-                    out[key]["setups"].append({"symbol": sym, "kind": st["kind"], **sec_info, "close": round(float(a["c"][T]), 2), "trigger": round(trig, 2), "stop": round(stop, 2),
+                    vbase = float(np.nanmean(a["v"][-20:])) if a["n"] >= 20 else float("nan")
+                    out[key]["setups"].append({"min_volume": int(round(QUALITY["vol_min"] * vbase)) if cfg.get("quality") and vbase == vbase and vbase > 0 else None,"symbol": sym, "kind": st["kind"], **sec_info, "close": round(float(a["c"][T]), 2), "trigger": round(trig, 2), "stop": round(stop, 2),
                                                "risk_pct": round((trig - stop) / trig * 100, 2), "to_trigger_pct": round(float((trig / a["c"][T] - 1) * 100), 2),
                                                "vr": None if not (a["vavg"][T] == a["vavg"][T] and a["vavg"][T] > 0) else round(float(a["v"][T] / a["vavg"][T]), 2),
                                                "rs": None if a["rs"][T] != a["rs"][T] else int(round(float(a["rs"][T]) * 100))})
@@ -280,4 +299,4 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
     mk = ctx["market_up"]
     return {"asof": None if asof is None else asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "universe": len(frames), "market_ok": bool(len(mk) and mk.iloc[-1]),
             "names": NAMES, "kinds": list(KINDS), "params": P, "cols": COLS, "out": OUT, "symbols": symbols, "fo": [s for s in symbols if s in fo],
-            "sectors": {s: sectors.get(s) for s in symbols}, "order": list(STRATS), "strategies": out}
+            "sectors": {s: sectors.get(s) for s in symbols}, "order": list(STRATS), "strategies": out, "quality": QUALITY}

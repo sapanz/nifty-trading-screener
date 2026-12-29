@@ -302,7 +302,7 @@
     <div id="bkBanner" class="momBanner"></div>
     <div class="bkLive">
       <h3 class="tdSub">Orders for the next session <small id="bkSetCount"></small></h3>
-      <div class="tablewrap"><table id="bkSetTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Close</th><th title="A buy-stop for the next session only">Buy above</th><th>Stop</th><th title="From the buy price to the stop">Risk</th><th title="Shares for your capital at this strategy's risk per trade (capped at its largest position)">Shares</th><th>Amount</th><th title="The signal session's volume against its 20-session average (the rules do not use it - the famous traders want it heavy)">Volume</th></tr></thead><tbody id="bkSetRows"></tbody></table></div>
+      <div class="tablewrap"><table id="bkSetTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Close</th><th id="bkBuyTh" title="A buy-stop for the next session only">Buy above</th><th>Stop</th><th title="From the buy price to the stop">Risk</th><th title="Shares for your capital at this strategy's risk per trade (capped at its largest position)">Shares</th><th>Amount</th><th title="The signal session's volume against its 20-session average">Volume</th><th id="bkNeedTh" title="Combined book: the breakout session must trade at least this many shares (1.5 x its 20-session average) - check it near the close" hidden>Volume needed</th></tr></thead><tbody id="bkSetRows"></tbody></table></div>
       <h3 class="tdSub">Held <small id="bkHeldCount"></small></h3>
       <div class="tablewrap"><table id="bkHeldTable"><thead><tr><th>#</th><th>Setup</th><th>Stock</th><th>Bought on</th><th>Entry</th><th>Stop</th><th>Last close</th><th>Open P&amp;L</th><th title="Sold at the next open after a close under it">20-day EMA</th><th>Status</th></tr></thead><tbody id="bkHeldRows"></tbody></table></div>
     </div>
@@ -2066,7 +2066,7 @@
     PG: "Power Gap: the stock opens 8%+ above the previous close, clears its 60-session high and closes in the upper half of the day. Buy the next session above that day's high; stop under its low (at most 10% away); sell at the next open after a close under the 20-day EMA.",
     MB: "Momentum burst: a top-2% mover over 1 or 3 months with an average daily range of 4%+, in a tight 5-session flag (12% or less) above its rising 10/20-day EMAs. Buy above the flag's high; stop under its low (at most 8%); sell at the next open after a close under the 20-day EMA.",
     VCP: "Tight-base breakout: close > 50 > 150 > 200-day averages (the 200-day rising), within 25% of the 52-week high, relative strength in the top 10%, a 10-session base 12% deep or less and narrower than before. Buy above the base high; stop under the base low (at most 8%); sell at the next open after a close under the 20-day EMA.",
-    BOOK: "Combined book: the three setups plus the high-range leaders and the swing crossover (quality), each with its own rules, one position per stock, run as one account."
+    BOOK: "Combined book: the three setups plus the high-range leaders and the swing crossover (quality), one position per stock, run as one account. The three setups are taken only with quality: the stock under Rs 1,000, and on the breakout session the volume at least 1.5x its 20-session average (the Volume needed column) and the close still above the buy level - so they are bought AT THAT CLOSE, not on the intraday break."
   };
   function bkPx(v) { return paPx(v); }
   function bkEma(cl, span) { var k = 2 / (span + 1), out = [], e = null; cl.forEach(function (v) { e = e === null ? v : v * k + e * (1 - k); out.push(e); }); return out; }
@@ -2223,8 +2223,10 @@
     $("bkBanner").textContent = BK_RULES[state.bkStrat] + " Size: risk " + st.risk + "% of the account a trade, at most " + st.max_pos + "% in one stock and " + st.slots + " positions" + (st.lev > 1 ? ", exposure up to " + st.lev + "x the account (the borrowed part at " + (st.rate || 15) + "% a year)" : ", no leverage") + "; half the risk in an 8% drawdown, a quarter at 15%. Market gate now: " + (d.market_ok ? "ON" : "OFF - no new orders") + "." +
       (P0.cagr !== undefined ? " Backtest as one account (" + P0.start.slice(0, 4) + "-" + P0.end.slice(0, 4) + "): " + (rb.cagr_median !== undefined ? rb.cagr_median : P0.cagr) + "% a year" + (rb.runs ? " (" + rb.cagr_min + " to " + rb.cagr_max + "% depending on which trades got the slots)" : "") + ", worst drawdown " + (rb.dd_worst !== undefined ? rb.dd_worst : P0.max_dd) + "%, average month " + P0.avg_month + "%." : "");
     if (!hist) {
-      if (!S.setups.length) { var t0 = el("tr"); t0.appendChild(el("td", { colspan: "11", "class": "mute" }, d.market_ok ? "No setup at the last close." : "The market gate is off: no new orders.")); $("bkSetRows").appendChild(t0); }
+      if (!S.setups.length) { var t0 = el("tr"); t0.appendChild(el("td", { colspan: state.bkStrat === "BOOK" ? "12" : "11", "class": "mute" }, d.market_ok ? "No setup at the last close." : "The market gate is off: no new orders.")); $("bkSetRows").appendChild(t0); }
       $("bkSetCount").textContent = String(S.setups.length);
+      var qual = state.bkStrat === "BOOK"; $("bkNeedTh").hidden = !qual;
+      $("bkBuyTh").textContent = qual ? "Buy at the close if above" : "Buy above"; $("bkBuyTh").title = qual ? "Wait for the breakout session's close: buy only if it closes above this level on the volume needed" : "A buy-stop for the next session only";
       S.setups.forEach(function (r, i) {
         var q = bkShares(cap, st, r.trigger, r.stop), tr = el("tr");
         state.bkShown.push(r.symbol);
@@ -2234,7 +2236,8 @@
         tr.appendChild(cell(bkPx(r.close))); tr.appendChild(el("td", { style: "font-weight:700" }, bkPx(r.trigger))); tr.appendChild(cell(bkPx(r.stop)));
         tr.appendChild(el("td", { "class": "down" }, "-" + r.risk_pct.toFixed(1) + "%")); tr.appendChild(el("td", { style: "font-weight:700" }, q ? q.toLocaleString("en-IN") : "-")); tr.appendChild(cell(q ? inr(q * r.trigger) : "-"));
         tr.appendChild(r.vr === null || r.vr === undefined ? cell("-", true) : el("td", r.vr >= 1.5 ? { style: "font-weight:700" } : null, r.vr.toFixed(1) + "\u00D7"));
-        bkRowChart(tr, r.symbol, "11", { kind: r.kind, sig: null, ent: null, entry: r.trigger, stop: r.stop, ext: null }, "set");
+        if (qual) tr.appendChild(r.min_volume ? el("td", { style: "font-weight:700" }, r.min_volume.toLocaleString("en-IN")) : cell("-", true));
+        bkRowChart(tr, r.symbol, qual ? "12" : "11", { kind: r.kind, sig: null, ent: null, entry: r.trigger, stop: r.stop, ext: null }, "set");
         $("bkSetRows").appendChild(tr);
       });
       $("bkHeldCount").textContent = String(S.held.length);
