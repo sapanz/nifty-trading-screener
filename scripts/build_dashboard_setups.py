@@ -110,6 +110,14 @@ def main() -> None:
             for sym, industry in extra_sectors.items():
                 sectors.setdefault(sym, industry)
             logger.info("Industry known for %d of the %d stocks outside the Nifty 500", len(outside & set(extra_sectors)), len(outside))
+            missing = sorted(s for s in on_nse | fo if not sectors.get(s))          # still no sector (NSE's wider lists often refuse cloud runners): ask screener.in, once per stock
+            if missing:
+                try:
+                    found = universe.fetch_screener_sectors(missing)
+                    sectors.update(found)
+                    logger.info("screener.in gave the sector of %d of the %d stocks still without one", len(found), len(missing))
+                except Exception as exc:  # noqa: BLE001 - optional: the stocks just stay without a sector
+                    logger.warning("screener.in sector lookup skipped (%s)", exc)
             symbols = sorted(on_nse | fo)
         else:
             extra_names = {}

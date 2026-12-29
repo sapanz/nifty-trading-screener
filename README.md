@@ -1078,6 +1078,9 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
   +16% (+14 to +25%) against +13%; worst drawdown about -28% for both. A first test used the whole breakout day's volume for an intraday entry and looked far better - that was look-ahead
   and is not what was built. **The Rs 1,000 price line was dropped at your request (both the Combined book and the Weekly setups)**: without it, as one account from 2023 the Combined book
   was about +28% a year (range +18 to +38%) instead of +34%, from 2024 about +12% instead of +16%; the weekly setups about +29% a year from 2023 instead of +38%. The single-strategy views (Power Gap, momentum burst, tight-base breakout) keep their intraday buy-stops.
+* **Sectors from screener.in (30 Dec 2026, `universe.fetch_screener_sectors`)**: stocks the NSE lists leave without a sector (about 110 of 764, mostly outside the Nifty 500:
+  NSE's wider lists often refuse cloud runners) take it from their screener.in company page - its link to the NSE classification, whose second level is the sector the Nifty lists use.
+  Saved in sector_map.json, so each stock is looked up once; a rate limit stops the lookups and the rest wait for the next build. Tried on all 110: every one found.
 * **Weekly setups need ADR 3%+ (29 Dec 2026, `WEEKLY_ADR_MIN`)**: both weekly setups are taken only when the stock's 20-session average daily range is 3% or more at the week's
   close. Research (2021-26, one account, median of 6 orderings): about +29% a year from 2022 (instead of +26%) and +19% from 2024 (instead of +16%), the same -17% drawdown; 4%+ was too strict
   (+13% / -1%). On the daily setups ADR filters lowered the Combined book in every version (the Power Gap does best in quiet stocks), so they are not used there.
