@@ -1069,14 +1069,15 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
   12-month return rank) in the top 10%, a 10-session base 12% deep or less and under 60% of the 40 sessions before. Buy above the base high; stop under its low (at most 8%). 1% risk, up to 1.5x.
 * **Exit (all three)**: no target; sold at the next open after a close under the 20-day EMA (from the 2nd session), or at the stop. One position per stock.
 * **Combined book**: the three setups plus the high-range leaders and the swing crossover (quality), one position per stock, 1.5% risk, 15 positions, 40% per stock, no leverage.
-  **Quality rule for its three setups (late Dec 2026, `QUALITY`, `quality_close`)**: a setup is taken only when the stock's signal close is under Rs 1,000 and, on the breakout
+  **Quality rule for its three setups (late Dec 2026, `QUALITY`, `quality_close`)**: a setup is taken only when, on the breakout
   session, the volume reaches 1.5x its 20-session average and the close is still above the buy level - all known only at that close, so the trade is bought at the close (the
   order table shows "Buy at the close if above" and the share count needed). Research on every trade 2021-26 (filters chosen on 2021-23, checked on 2024-26) and again on 2023-26 alone:
   trade by trade +7.2% a trade (2024-26 +3.0%) against +4.3% (+1.8%) bought the same way unfiltered; heavier volume and cheaper stocks were better in all three setups, the flag / base
   size, stop size, daily range, relative strength and sector support were not consistent. As one account from 2023: about +34% a year (range +29 to +48%) against +29%; from 2024: about
   +16% (+14 to +25%) against +13%; worst drawdown about -28% for both. A first test used the whole breakout day's volume for an intraday entry and looked far better - that was look-ahead
-  and is not what was built. The single-strategy views (Power Gap, momentum burst, tight-base breakout) keep their intraday buy-stops.
-* **Weekly setups (fifth view, late Dec 2026)**: the momentum burst and the trend template + tight base on the WEEKLY chart, stocks under Rs 1,000 only, no volume rule (the research
+  and is not what was built. **The Rs 1,000 price line was dropped at your request (both the Combined book and the Weekly setups)**: without it, as one account from 2023 the Combined book
+  was about +28% a year (range +18 to +38%) instead of +34%, from 2024 about +12% instead of +16%; the weekly setups about +29% a year from 2023 instead of +38%. The single-strategy views (Power Gap, momentum burst, tight-base breakout) keep their intraday buy-stops.
+* **Weekly setups (fifth view, late Dec 2026)**: the momentum burst and the trend template + tight base on the WEEKLY chart, no volume rule (the research
   candles had none). Weekly momentum burst: a top-2% mover over 13 or 26 weeks, a 10-week average weekly range of 6%+, a tight 2-4 week flag (12% or less) holding the rising 10-week EMA
   (10 over 20); weekly tight base: close > 10 > 30 > 40-week averages (the 40-week rising), relative strength (60% 26-week + 40% 52-week rank) in the top 10%, within 25% of the 52-week
   high, a 5-week base 15% deep or less and under 60% of the 15 weeks before. Read after the week's close; the buy-stop is live through the next week (fills on daily bars); stop under the

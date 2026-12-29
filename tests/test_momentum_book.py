@@ -103,10 +103,10 @@ def test_the_combined_book_takes_a_setup_only_with_volume_a_price_under_the_line
     assert q and q["entry"] == 106.0 and abs(q["pct"] - ((110.0 / 106.0 - 1) * 100 - mb.COST_PCT)) < 1e-9          # bought at the breakout day's close
     assert mb.quality_close(a, {**base, "vr": 1.2}) is None                                                         # not enough volume
     assert mb.quality_close(a, {**base, "vr": None}) is None
-    assert mb.quality_close({"c": c * 12}, {**base, "entry": 1224.0, "stop": 1140.0, "exit": 1320.0}) is None       # a stock at Rs 1,000 or more
+    assert mb.quality_close({"c": c * 12}, {**base, "entry": 1224.0, "stop": 1140.0, "exit": 1320.0, "vr": 2.0})                 # no price line any more: a Rs 1,000+ stock counts
     assert mb.quality_close(a, {**base, "entry": 107.0}) is None                                                    # closed back under the buy level
     assert mb.quality_close(a, {**base, "ext": 2}) is None                                                          # out on the entry day
-    assert mb.STRATS["BOOK"].get("quality") is True and not mb.STRATS["PG"].get("quality") and mb.QUALITY == {"vol_min": 1.5, "price_max": 1000.0}
+    assert mb.STRATS["BOOK"].get("quality") is True and not mb.STRATS["PG"].get("quality") and mb.QUALITY == {"vol_min": 1.5, "price_max": None}
 
 
 def test_the_page_shows_the_combined_books_close_entry_and_the_volume_needed():
@@ -127,8 +127,7 @@ def test_the_weekly_setups_read_completed_weeks_and_trade_on_daily_bars():
         for t in mb.weekly_trades(a, W, kind):
             assert W["wk_of"][t["ent"]] == W["wk_of"][t["sig"]] + 1                                   # filled in the week after the signal week
             assert t["entry"] > t["stop"] and t["out"] in (0, 1, 2) and t["ext"] >= t["ent"]
-    assert mb.weekly_setup_at({**W, "wC": W["wC"] * 0 + 2000.0}, 60, "WVCP") is None                    # Rs 1,000 and above are left out
-    assert mb.WEEKLY_PRICE_MAX == 1000.0 and mb.STRATS["WK"]["kind"] == "WEEKLY" and "WMB" in mb.KINDS and "WVCP" in mb.KINDS
+    assert mb.WEEKLY_PRICE_MAX is None and mb.STRATS["WK"]["kind"] == "WEEKLY" and "WMB" in mb.KINDS and "WVCP" in mb.KINDS
 
 
 def test_the_page_has_the_weekly_view_with_weekly_charts():

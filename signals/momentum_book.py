@@ -35,7 +35,7 @@ NAMES = {"EP": "Episodic pivot", "MB": "Momentum burst", "VCP": "Trend template 
          "WMB": "Weekly momentum burst", "WVCP": "Weekly trend template + tight base"}
 # The weekly setups (Dec 2026): signals on COMPLETED weekly candles, the buy-stop live through the next week, stops and fills on daily bars, out at the next open after a weekly
 # close under the 10-week EMA; only stocks under WEEKLY_PRICE_MAX at the signal week's close (research: about +38% a year from 2023 with a -15% worst drawdown, no volume rule).
-WEEKLY_PRICE_MAX = 1000.0
+WEEKLY_PRICE_MAX = None         # no price line (removed at your request: with Rs 1,000 it was about +38% a year from 2023 instead of +29%)
 P = dict(ep_gap=0.08, ep_look=60, ep_stop=10.0, mb_rank=0.98, adr_min=4.0, flag_n=5, flag_max=12.0, vcp_rs=0.90, base=10, wide=40, tight_max=12.0, contract=0.6, max_stop=8.0, trail=20,
          risk=1.5, slots=15, max_pos=40.0, dd_half=8.0, dd_quarter=15.0)
 ROBUST_RUNS = 10         # the account re-run with the same-day ties shuffled, for the range shown next to the result
@@ -72,7 +72,7 @@ def _weekly(df: pd.DataFrame, sym: str, ctx: dict) -> dict:
 
 def weekly_setup_at(W: dict, k: int, kind: str) -> dict | None:
     """The weekly setup of `kind` ("WMB" / "WVCP") on the completed week k: {trigger, stop} for the next week, or None (also without the market gate or at WEEKLY_PRICE_MAX and above)."""
-    if k < 45 or not W["mk"][k] or not W["wC"][k] < WEEKLY_PRICE_MAX:
+    if k < 45 or not W["mk"][k] or (WEEKLY_PRICE_MAX and not W["wC"][k] < WEEKLY_PRICE_MAX):
         return None
     wH, wL, wC, e10, e20 = W["wH"], W["wL"], W["wC"], W["e10"], W["e20"]
     if kind == "WMB":
@@ -289,9 +289,9 @@ STRATS = {                                                                      
     "WK": {"name": "Weekly setups", "kind": "WEEKLY", "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}},
 }
 # The combined book's quality rule for its three setups (Dec 2026 research, 2021-26 and again on 2023-26 alone): take a breakout only when the breakout day's volume is at least
-# VOL_MIN x its 20-day average and the stock's close on the signal day is under PRICE_MAX rupees - known only at the close, so the trade is bought AT THAT CLOSE (and only when the
+# VOL_MIN x its 20-day average (a price line PRICE_MAX was tested and dropped) - known only at the close, so the trade is bought AT THAT CLOSE (and only when the
 # close is still above the buy-stop level and above the stop). Trade by trade 2024-26: +3.0% against +1.8%; as one account from 2023 about +34% a year against +29%.
-QUALITY = {"vol_min": 1.5, "price_max": 1000.0
+QUALITY = {"vol_min": 1.5, "price_max": None     # no price line (removed at your request: with it, about +34% a year from 2023 instead of +28%)
 }
 
 
@@ -300,7 +300,7 @@ def quality_close(a: dict, x: dict) -> dict | None:
     closed above the buy-stop level and the stop; then bought at that close, with the same stop and exit."""
     t = x["ent"]
     px = float(a["c"][t])
-    if a["c"][x["sig"]] >= QUALITY["price_max"] or x["vr"] is None or x["vr"] < QUALITY["vol_min"] or x["ext"] == t or px <= x["stop"] or px < x["entry"]:
+    if (QUALITY["price_max"] and a["c"][x["sig"]] >= QUALITY["price_max"]) or x["vr"] is None or x["vr"] < QUALITY["vol_min"] or x["ext"] == t or px <= x["stop"] or px < x["entry"]:
         return None
     return {**x, "entry": px, "pct": float((x["exit"] / px - 1) * 100 - COST_PCT)}
 
@@ -376,7 +376,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                                              "ema20": round(float(a["e20"][T]), 2), "sell_next_open": bool(T - x["ent"] >= 2 and a["c"][T] < a["e20"][T]), "sessions": int(T - x["ent"])})
             if not (tr and tr[-1]["out"] == 2):
                 st = setup_at(a, T, cfg["kind"])
-                if st is not None and cfg.get("quality") and not a["c"][T] < QUALITY["price_max"]:
+                if st is not None and cfg.get("quality") and QUALITY["price_max"] and not a["c"][T] < QUALITY["price_max"]:
                     st = None                                                           # the combined book leaves out the stocks priced at the line or above
                 if st is not None:
                     trig = float(st["trigger"]); stop = _stop(trig, st)
