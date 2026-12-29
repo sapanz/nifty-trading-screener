@@ -35,6 +35,7 @@ NAMES = {"EP": "Episodic pivot", "MB": "Momentum burst", "VCP": "Trend template 
          "WMB": "Weekly momentum burst", "WVCP": "Weekly trend template + tight base"}
 # The weekly setups (Dec 2026): signals on COMPLETED weekly candles, the buy-stop live through the next week, stops and fills on daily bars, out at the next open after a weekly
 # close under the 10-week EMA; only stocks under WEEKLY_PRICE_MAX at the signal week's close (research: about +38% a year from 2023 with a -15% worst drawdown, no volume rule).
+WEEKLY_ADR_MIN = 3.0          # the weekly setups need a 20-day average daily range of 3%+ at the week's close (29 Dec 2026 research: about +29% a year from 2022 instead of +26%, +19% from 2024 instead of +16%, the same -17% drawdown)
 WEEKLY_PRICE_MAX = None         # no price line (removed at your request: with Rs 1,000 it was about +38% a year from 2023 instead of +29%)
 P = dict(ep_gap=0.08, ep_look=60, ep_stop=10.0, mb_rank=0.98, adr_min=4.0, flag_n=5, flag_max=12.0, vcp_rs=0.90, base=10, wide=40, tight_max=12.0, contract=0.6, max_stop=8.0, trail=20,
          risk=1.5, slots=15, max_pos=40.0, dd_half=8.0, dd_quarter=15.0)
@@ -61,12 +62,16 @@ def _weekly(df: pd.DataFrame, sym: str, ctx: dict) -> dict:
     dates = pd.DatetimeIndex(df.index).normalize()
     w = df.set_axis(dates).resample("W-FRI").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
     wd = w.index
+    wk_of = np.searchsorted(wd.values, dates.values, side="left")
+    adr_d = pd.Series((df["high"].to_numpy(float) / df["low"].to_numpy(float) - 1) * 100).rolling(20).mean().to_numpy()
+    last = np.full(len(wd), -1); last[wk_of[wk_of < len(wd)]] = np.flatnonzero(wk_of < len(wd))         # the last session of each week
+    adr = np.where(last >= 0, adr_d[np.clip(last, 0, None)], np.nan)
     wO, wH, wL, wC = (w[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     col = lambda name: ctx[name][sym].reindex(wd).to_numpy(float) if sym in ctx[name] else np.full(len(wd), np.nan)      # noqa: E731
     return {"wd": wd, "wO": wO, "wH": wH, "wL": wL, "wC": wC, "e10": pd.Series(wC).ewm(span=10, adjust=False).mean().to_numpy(), "e20": pd.Series(wC).ewm(span=20, adjust=False).mean().to_numpy(),
             "s10": pd.Series(wC).rolling(10).mean().to_numpy(), "s30": pd.Series(wC).rolling(30).mean().to_numpy(), "s40": pd.Series(wC).rolling(40).mean().to_numpy(),
             "hi52": pd.Series(wH).rolling(52).max().to_numpy(), "wr": pd.Series((wH / wL - 1) * 100).rolling(10).mean().to_numpy(),
-            "r13": col("w13"), "r26": col("w26"), "rs": col("wrs"), "wk_of": np.searchsorted(wd.values, dates.values, side="left"),
+            "r13": col("w13"), "r26": col("w26"), "rs": col("wrs"), "wk_of": wk_of, "adr": adr,
             "mk": [bool(ctx["market_up"].asof(d)) if len(ctx["market_up"]) else False for d in wd]}
 
 
@@ -74,6 +79,8 @@ def weekly_setup_at(W: dict, k: int, kind: str, gate: bool = True) -> dict | Non
     """The weekly setup of `kind` ("WMB" / "WVCP") on the completed week k: {trigger, stop} for the next week, or None (also without the market gate or at WEEKLY_PRICE_MAX and above)."""
     if k < 45 or (gate and not W["mk"][k]) or (WEEKLY_PRICE_MAX and not W["wC"][k] < WEEKLY_PRICE_MAX):
         return None
+    if WEEKLY_ADR_MIN and not W["adr"][k] >= WEEKLY_ADR_MIN:
+        return None                                                              # too slow a stock: it ties up a slot for weeks
     wH, wL, wC, e10, e20 = W["wH"], W["wL"], W["wC"], W["e10"], W["e20"]
     if kind == "WMB":
         if not ((W["r13"][k] >= 0.98 or W["r26"][k] >= 0.98) and W["wr"][k] >= 6):

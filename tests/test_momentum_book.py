@@ -148,3 +148,12 @@ def test_orders_show_even_when_the_market_gate_is_off_marked():
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     for needle in ('"Gate off"', "r.gate_off", "Market gate off: the orders marked"):
         assert needle in p, needle
+
+
+def test_the_weekly_setups_need_an_average_daily_range_of_3_percent():
+    up = list(np.linspace(100, 300, 330)) + list(np.linspace(300, 360, 50))
+    df = _frame(up)                                                                                  # the helper's bars range 2% a day (high 1% over, low 1% under)
+    frames = {"UP": df, **{f"F{i}": _frame(np.full(380, 50.0 + i)) for i in range(60)}}
+    W = mb._weekly(df, "UP", _ctx(frames))
+    assert mb.WEEKLY_ADR_MIN == 3.0 and abs(W["adr"][-1] - (1.01 / 0.99 - 1) * 100) < 0.01
+    assert all(mb.weekly_setup_at(W, k, kind) is None for k in range(45, len(W["wC"])) for kind in ("WMB", "WVCP"))   # a 2% mover never qualifies

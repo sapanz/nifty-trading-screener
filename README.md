@@ -1078,6 +1078,9 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
   +16% (+14 to +25%) against +13%; worst drawdown about -28% for both. A first test used the whole breakout day's volume for an intraday entry and looked far better - that was look-ahead
   and is not what was built. **The Rs 1,000 price line was dropped at your request (both the Combined book and the Weekly setups)**: without it, as one account from 2023 the Combined book
   was about +28% a year (range +18 to +38%) instead of +34%, from 2024 about +12% instead of +16%; the weekly setups about +29% a year from 2023 instead of +38%. The single-strategy views (Power Gap, momentum burst, tight-base breakout) keep their intraday buy-stops.
+* **Weekly setups need ADR 3%+ (29 Dec 2026, `WEEKLY_ADR_MIN`)**: both weekly setups are taken only when the stock's 20-session average daily range is 3% or more at the week's
+  close. Research (2021-26, one account, median of 6 orderings): about +29% a year from 2022 (instead of +26%) and +19% from 2024 (instead of +16%), the same -17% drawdown; 4%+ was too strict
+  (+13% / -1%). On the daily setups ADR filters lowered the Combined book in every version (the Power Gap does best in quiet stocks), so they are not used there.
 * **Orders with the market gate off (29 Dec 2026, on request)**: when the market gate is off the daily and weekly views still list the setups (`setup_at(..., gate=False)`,
   `weekly_setup_at(..., gate=False)`), each tagged "Gate off" with a warning row; the backtest still never takes them. Research (2021-26, the three daily setups): gate-off trades
   made about +1.4% a trade (about 0% since 2024) against +3.1% with the gate on.
