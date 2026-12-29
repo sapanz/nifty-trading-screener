@@ -285,7 +285,7 @@ STRATS = {                                                                      
     "PG": {"name": "Power Gap", "kind": "EP", "settings": {"risk": 3.0, "slots": 10, "max_pos": 40.0, "lev": 2.0}},
     "MB": {"name": "Momentum burst", "kind": "MB", "settings": {"risk": 1.0, "slots": 10, "max_pos": 40.0, "lev": 2.0}},
     "VCP": {"name": "Tight-base breakout", "kind": "VCP", "settings": {"risk": 1.0, "slots": 15, "max_pos": 40.0, "lev": 1.5}},
-    "BOOK": {"name": "Combined book", "kind": None, "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}, "quality": True},
+    "BOOK": {"name": "Combined book", "kind": None, "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}, "quality": False},   # the volume rule (QUALITY) is off: back to the unfiltered book on request (29 Dec 2026)
     "WK": {"name": "Weekly setups", "kind": "WEEKLY", "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}},
 }
 # The combined book's quality rule for its three setups (Dec 2026 research, 2021-26 and again on 2023-26 alone): take a breakout only when the breakout day's volume is at least
@@ -344,7 +344,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
     flags = sma_support.sector_flags(frames, sectors)
     day = lambda d: int((pd.Timestamp(d) - EPOCH).days)                       # noqa: E731
     symbols: list[str] = []
-    out = {k: {"name": v["name"], "settings": {"rate": 15.0, "dd_half": P["dd_half"], "dd_quarter": P["dd_quarter"], **v["settings"]}, "setups": [], "held": [], "rows": []} for k, v in STRATS.items()}
+    out = {k: {"name": v["name"], "settings": {"rate": 15.0, "dd_half": P["dd_half"], "dd_quarter": P["dd_quarter"], **v["settings"]}, "setups": [], "held": [], "rows": [], "quality": bool(v.get("quality"))} for k, v in STRATS.items()}
     asof = None
     for sym, df in frames.items():
         if df is None or len(df) < 75:

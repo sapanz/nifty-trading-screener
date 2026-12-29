@@ -106,13 +106,14 @@ def test_the_combined_book_takes_a_setup_only_with_volume_a_price_under_the_line
     assert mb.quality_close({"c": c * 12}, {**base, "entry": 1224.0, "stop": 1140.0, "exit": 1320.0, "vr": 2.0})                 # no price line any more: a Rs 1,000+ stock counts
     assert mb.quality_close(a, {**base, "entry": 107.0}) is None                                                    # closed back under the buy level
     assert mb.quality_close(a, {**base, "ext": 2}) is None                                                          # out on the entry day
-    assert mb.STRATS["BOOK"].get("quality") is True and not mb.STRATS["PG"].get("quality") and mb.QUALITY == {"vol_min": 1.5, "price_max": None}
+    assert mb.STRATS["BOOK"].get("quality") is False and not mb.STRATS["PG"].get("quality") and mb.QUALITY == {"vol_min": 1.5, "price_max": None}
 
 
 def test_the_page_shows_the_combined_books_close_entry_and_the_volume_needed():
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('id="bkNeedTh"', '"Buy at the close if above"', "r.min_volume.toLocaleString", "bought AT THAT CLOSE"):
+    for needle in ('id="bkNeedTh"', '"Buy at the close if above"', "r.min_volume.toLocaleString", "var qual = !!S.quality"):    # shown only when the data says the rule is on
         assert needle in p, needle
+    assert "bought AT THAT CLOSE" not in p                                                                          # the Combined book's volume rule is off again
 
 
 def test_the_weekly_setups_read_completed_weeks_and_trade_on_daily_bars():

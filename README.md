@@ -1069,6 +1069,7 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
   12-month return rank) in the top 10%, a 10-session base 12% deep or less and under 60% of the 40 sessions before. Buy above the base high; stop under its low (at most 8%). 1% risk, up to 1.5x.
 * **Exit (all three)**: no target; sold at the next open after a close under the 20-day EMA (from the 2nd session), or at the stop. One position per stock.
 * **Combined book**: the three setups plus the high-range leaders and the swing crossover (quality), one position per stock, 1.5% risk, 15 positions, 40% per stock, no leverage.
+  **Switched OFF again on 29 Dec 2026 at your request (`STRATS["BOOK"]["quality"] = False`): the book is back to its unfiltered three setups, bought on the intraday break. Without the Rs 1,000 line the volume rule backtested below the unfiltered book (+22.8% against +27.5% a year from 2022, the same drawdown). The code stays for a later switch-back.**
   **Quality rule for its three setups (late Dec 2026, `QUALITY`, `quality_close`)**: a setup is taken only when, on the breakout
   session, the volume reaches 1.5x its 20-session average and the close is still above the buy level - all known only at that close, so the trade is bought at the close (the
   order table shows "Buy at the close if above" and the share count needed). Research on every trade 2021-26 (filters chosen on 2021-23, checked on 2024-26) and again on 2023-26 alone:
