@@ -157,3 +157,17 @@ def test_the_weekly_setups_need_an_average_daily_range_of_3_percent():
     W = mb._weekly(df, "UP", _ctx(frames))
     assert mb.WEEKLY_ADR_MIN == 3.0 and abs(W["adr"][-1] - (1.01 / 0.99 - 1) * 100) < 0.01
     assert all(mb.weekly_setup_at(W, k, kind) is None for k in range(45, len(W["wC"])) for kind in ("WMB", "WVCP"))   # a 2% mover never qualifies
+
+
+def test_the_weekly_setups_are_gated_on_the_stocks_sector_not_the_market():
+    up = list(np.linspace(100, 300, 330)) + list(np.linspace(300, 360, 50))
+    df = _frame(up)
+    frames = {"UP": df, **{f"F{i}": _frame(np.full(380, 50.0 + i)) for i in range(60)}}
+    ctx = _ctx(frames, up=False)                                                                     # the market gate off everywhere
+    on = pd.Series(True, index=pd.DatetimeIndex(df.index).normalize()); off = on & False
+    assert mb.WEEKLY_GATE == "sector"
+    assert all(mb._weekly(df, "UP", ctx, on)["mk"][45:]) and not any(mb._weekly(df, "UP", ctx, off)["mk"])
+    assert not any(mb._weekly(df, "UP", ctx)["mk"])                                                    # without a sector gate it falls back to the market gate
+    p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('"Sector off"', "traded only while the stock's SECTOR is in an uptrend", "var wkGate = state.bkStrat === \"WK\""):
+        assert needle in p, needle

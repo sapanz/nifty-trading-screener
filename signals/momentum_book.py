@@ -35,6 +35,8 @@ NAMES = {"EP": "Episodic pivot", "MB": "Momentum burst", "VCP": "Trend template 
          "WMB": "Weekly momentum burst", "WVCP": "Weekly trend template + tight base"}
 # The weekly setups (Dec 2026): signals on COMPLETED weekly candles, the buy-stop live through the next week, stops and fills on daily bars, out at the next open after a weekly
 # close under the 10-week EMA; only stocks under WEEKLY_PRICE_MAX at the signal week's close (research: about +38% a year from 2023 with a -15% worst drawdown, no volume rule).
+WEEKLY_GATE = "sector"        # the weekly setups trade when the stock's SECTOR is in an uptrend, not the whole market (30 Dec 2026 research, 2022-26: about +33% a year instead of +26%,
+                              # from 2024 +20% instead of +18%; the worst drawdown deeper, about -23% instead of -17%). "market" restores the market gate.
 WEEKLY_ADR_MIN = 3.0          # the weekly setups need a 20-day average daily range of 3%+ at the week's close (29 Dec 2026 research: about +29% a year from 2022 instead of +26%, +19% from 2024 instead of +16%, the same -17% drawdown)
 WEEKLY_PRICE_MAX = None         # no price line (removed at your request: with Rs 1,000 it was about +38% a year from 2023 instead of +29%)
 P = dict(ep_gap=0.08, ep_look=60, ep_stop=10.0, mb_rank=0.98, adr_min=4.0, flag_n=5, flag_max=12.0, vcp_rs=0.90, base=10, wide=40, tight_max=12.0, contract=0.6, max_stop=8.0, trail=20,
@@ -57,7 +59,7 @@ def context(frames: dict[str, pd.DataFrame]) -> dict:
             "w13": wrank(13), "w26": wrank(26), "wrs": (wrank(26) * 0.6 + wrank(52) * 0.4).rank(axis=1, pct=True)}
 
 
-def _weekly(df: pd.DataFrame, sym: str, ctx: dict) -> dict:
+def _weekly(df: pd.DataFrame, sym: str, ctx: dict, gate: pd.Series | None = None) -> dict:
     """The stock's weekly candles (Friday-stamped) and what the weekly setups read from them; `wk_of` maps every daily bar to its week."""
     dates = pd.DatetimeIndex(df.index).normalize()
     w = df.set_axis(dates).resample("W-FRI").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
@@ -72,7 +74,9 @@ def _weekly(df: pd.DataFrame, sym: str, ctx: dict) -> dict:
             "s10": pd.Series(wC).rolling(10).mean().to_numpy(), "s30": pd.Series(wC).rolling(30).mean().to_numpy(), "s40": pd.Series(wC).rolling(40).mean().to_numpy(),
             "hi52": pd.Series(wH).rolling(52).max().to_numpy(), "wr": pd.Series((wH / wL - 1) * 100).rolling(10).mean().to_numpy(),
             "r13": col("w13"), "r26": col("w26"), "rs": col("wrs"), "wk_of": wk_of, "adr": adr,
-            "mk": [bool(ctx["market_up"].asof(d)) if len(ctx["market_up"]) else False for d in wd]}
+            "mk": [bool(ctx["market_up"].asof(d)) if len(ctx["market_up"]) else False for d in wd] if gate is None else
+                  [bool(gate.iloc[i]) if (i := gate.index.searchsorted(d, side="right") - 1) >= 0 else False for d in wd]}
+    # `gate` (WEEKLY_GATE = "sector"): the stock's sector index above its rising 21-day average at the week's close, in place of the market gate (no sector known: no setup)
 
 
 def weekly_setup_at(W: dict, k: int, kind: str, gate: bool = True) -> dict | None:
@@ -366,7 +370,9 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
         W = None
         for key, cfg in STRATS.items():
             if cfg["kind"] == "WEEKLY":
-                W = W or _weekly(df, sym, ctx)
+                if W is None:
+                    sec_gate = (flags[sec]["d"] if sec in flags else pd.Series(False, index=dates[:1])) if WEEKLY_GATE == "sector" else None
+                    W = _weekly(df, sym, ctx, sec_gate)
                 _weekly_into(out[key], sym, a, W, dates, T, sec_info, symbols, day)
                 continue
             tr = trades(a, cfg["kind"])
