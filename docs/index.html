@@ -2277,17 +2277,21 @@
     var dd = function (n) { var t = dayIso(n); return shortDate(t) + " " + t.slice(2, 4); };
     var kindName = function (k) { return d.names[d.kinds[k]] || d.kinds[k]; };
     $("bkCount").textContent = S.name + " \u00B7 as of the " + shortDate(d.asof) + " close \u00B7 " + S.setups.length + " orders \u00B7 " + S.held.length + " held";
-    $("bkBanner").textContent = BK_RULES[state.bkStrat] + " Size: risk " + st.risk + "% of the account a trade, at most " + st.max_pos + "% in one stock and " + st.slots + " positions" + (st.lev > 1 ? ", exposure up to " + st.lev + "x the account (the borrowed part at " + (st.rate || 15) + "% a year)" : ", no leverage") + "; half the risk in an 8% drawdown, a quarter at 15%. Market gate now: " + (d.market_ok ? "ON" : "OFF - no new orders") + "." +
+    $("bkBanner").textContent = BK_RULES[state.bkStrat] + " Size: risk " + st.risk + "% of the account a trade, at most " + st.max_pos + "% in one stock and " + st.slots + " positions" + (st.lev > 1 ? ", exposure up to " + st.lev + "x the account (the borrowed part at " + (st.rate || 15) + "% a year)" : ", no leverage") + "; half the risk in an 8% drawdown, a quarter at 15%. Market gate now: " + (d.market_ok ? "ON" : "OFF - the orders still show, marked \u201cGate off\u201d (outside the backtested rules)") + "." +
       (P0.cagr !== undefined ? " Backtest as one account (" + P0.start.slice(0, 4) + "-" + P0.end.slice(0, 4) + "): " + (rb.cagr_median !== undefined ? rb.cagr_median : P0.cagr) + "% a year" + (rb.runs ? " (" + rb.cagr_min + " to " + rb.cagr_max + "% depending on which trades got the slots)" : "") + ", worst drawdown " + (rb.dd_worst !== undefined ? rb.dd_worst : P0.max_dd) + "%, average month " + P0.avg_month + "%." : "");
     if (!hist) {
-      if (!S.setups.length) { var t0 = el("tr"); t0.appendChild(el("td", { colspan: S.quality ? "12" : "11", "class": "mute" }, d.market_ok ? "No setup at the last close." : "The market gate is off: no new orders.")); $("bkSetRows").appendChild(t0); }
+      if (!S.setups.length) { var t0 = el("tr"); t0.appendChild(el("td", { colspan: S.quality ? "12" : "11", "class": "mute" }, d.market_ok ? "No setup at the last close." : "The market gate is off and no setup formed at the last close.")); $("bkSetRows").appendChild(t0); }
       $("bkSetCount").textContent = String(S.setups.length);
       var qual = !!S.quality, weekly = state.bkStrat === "WK"; $("bkNeedTh").hidden = !qual; $("bkExitTh").textContent = weekly ? "10-week EMA" : "20-day EMA";
       $("bkBuyTh").textContent = qual ? "Buy at the close if above" : weekly ? "Buy above (all week)" : "Buy above"; $("bkBuyTh").title = qual ? "Wait for the breakout session's close: buy only if it closes above this level on the volume needed" : "A buy-stop for the next session only";
+      if (S.setups.some(function (r) { return r.gate_off; })) {                                       // orders shown with the market gate off (on request), outside the tested rules
+        var tg = el("tr"); tg.appendChild(el("td", { colspan: qual ? "12" : "11", "class": "down", style: "font-weight:700" }, "Market gate off: the orders marked \u201cGate off\u201d are outside the backtested rules. In the backtest, setups taken while the gate was off made about +1.4% a trade (about 0% since 2024) against +3.1% with it on - consider a smaller size.")); $("bkSetRows").appendChild(tg);
+      }
       S.setups.forEach(function (r, i) {
         var q = bkShares(cap, st, r.trigger, r.stop), tr = el("tr");
         state.bkShown.push(r.symbol);
-        tr.appendChild(cell(String(i + 1), true)); tr.appendChild(cell(d.names[r.kind] || r.kind));
+        tr.appendChild(cell(String(i + 1), true));
+        var kc = cell(d.names[r.kind] || r.kind); if (r.gate_off) kc.appendChild(el("span", { "class": "fo", style: "background:#fde2e1;color:#b42318", title: "Formed while the market gate is off (the market under its rising 50-day average): not a backtested order" }, "Gate off")); tr.appendChild(kc);
         var sc = el("td", { style: "font-weight:700" }, r.symbol); if (r.fo) sc.appendChild(el("span", { "class": "fo" }, "F&O")); if (r.rs !== null && r.rs !== undefined) sc.appendChild(el("span", { "class": "fo", title: "Relative strength rank " + r.rs + " of 100" }, "RS" + r.rs)); tr.appendChild(sc);
         tr.appendChild(el("td", { "class": r.sector_known && r.sector_ok ? "up" : "mute" }, (r.sector || "-") + (r.sector_known ? (r.sector_ok ? " \u2713" : " \u2717") : "")));
         tr.appendChild(cell(bkPx(r.close))); tr.appendChild(el("td", { style: "font-weight:700" }, bkPx(r.trigger))); tr.appendChild(cell(bkPx(r.stop)));

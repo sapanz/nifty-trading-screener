@@ -1078,6 +1078,9 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
   +16% (+14 to +25%) against +13%; worst drawdown about -28% for both. A first test used the whole breakout day's volume for an intraday entry and looked far better - that was look-ahead
   and is not what was built. **The Rs 1,000 price line was dropped at your request (both the Combined book and the Weekly setups)**: without it, as one account from 2023 the Combined book
   was about +28% a year (range +18 to +38%) instead of +34%, from 2024 about +12% instead of +16%; the weekly setups about +29% a year from 2023 instead of +38%. The single-strategy views (Power Gap, momentum burst, tight-base breakout) keep their intraday buy-stops.
+* **Orders with the market gate off (29 Dec 2026, on request)**: when the market gate is off the daily and weekly views still list the setups (`setup_at(..., gate=False)`,
+  `weekly_setup_at(..., gate=False)`), each tagged "Gate off" with a warning row; the backtest still never takes them. Research (2021-26, the three daily setups): gate-off trades
+  made about +1.4% a trade (about 0% since 2024) against +3.1% with the gate on.
 * **Weekly setups (fifth view, late Dec 2026)**: the momentum burst and the trend template + tight base on the WEEKLY chart, no volume rule (the research
   candles had none). Weekly momentum burst: a top-2% mover over 13 or 26 weeks, a 10-week average weekly range of 6%+, a tight 2-4 week flag (12% or less) holding the rising 10-week EMA
   (10 over 20); weekly tight base: close > 10 > 30 > 40-week averages (the 40-week rising), relative strength (60% 26-week + 40% 52-week rank) in the top 10%, within 25% of the 52-week

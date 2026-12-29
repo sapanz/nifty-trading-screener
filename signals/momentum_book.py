@@ -70,9 +70,9 @@ def _weekly(df: pd.DataFrame, sym: str, ctx: dict) -> dict:
             "mk": [bool(ctx["market_up"].asof(d)) if len(ctx["market_up"]) else False for d in wd]}
 
 
-def weekly_setup_at(W: dict, k: int, kind: str) -> dict | None:
+def weekly_setup_at(W: dict, k: int, kind: str, gate: bool = True) -> dict | None:
     """The weekly setup of `kind` ("WMB" / "WVCP") on the completed week k: {trigger, stop} for the next week, or None (also without the market gate or at WEEKLY_PRICE_MAX and above)."""
-    if k < 45 or not W["mk"][k] or (WEEKLY_PRICE_MAX and not W["wC"][k] < WEEKLY_PRICE_MAX):
+    if k < 45 or (gate and not W["mk"][k]) or (WEEKLY_PRICE_MAX and not W["wC"][k] < WEEKLY_PRICE_MAX):
         return None
     wH, wL, wC, e10, e20 = W["wH"], W["wL"], W["wC"], W["e10"], W["e20"]
     if kind == "WMB":
@@ -142,10 +142,10 @@ def _arrays(df: pd.DataFrame, sym: str, ctx: dict) -> dict:
             "mk": ctx["market_up"].reindex(dates).fillna(False).to_numpy(bool), "rs": col("rs"), "r21": col("r21"), "r63": col("r63")}
 
 
-def setup_at(a: dict, k: int, only: str | None = None) -> dict | None:
+def setup_at(a: dict, k: int, only: str | None = None, gate: bool = True) -> dict | None:
     """The setup at the close of bar k (the order is for bar k+1): {kind, trigger, stop}, the first that applies in the order EP, MB, VCP (`only`: that kind alone); None without
-    the market gate."""
-    if k < 70 or not a["mk"][k]:
+    the market gate (gate=False: the same setup while the gate is off - the live orders show it, marked, at your request; the backtest never takes it)."""
+    if k < 70 or (gate and not a["mk"][k]):
         return None                                                                  # EP / MB need about 3 months of candles (new listings count); the template needs a year
     o, h, l, c = a["o"], a["h"], a["l"], a["c"]
     if only in (None, "EP") and o[k] >= c[k - 1] * (1 + P["ep_gap"]) and h[k] > h[k - P["ep_look"] - 1:k - 1].max() and c[k] >= (h[k] + l[k]) / 2:
@@ -326,7 +326,9 @@ def _weekly_into(v: dict, sym: str, a: dict, W: dict, dates, T: int, sec_info: d
                                   "last": round(float(a["c"][T]), 2), "pnl_pct": round(float((a["c"][T] / x["entry"] - 1) * 100), 2), "ema20": round(float(e10[-1]), 2), "exit_line": "10-week EMA",
                                   "sell_next_open": bool(done and T - x["ent"] >= 3 and wC[-1] < e10[-1]), "sessions": int(T - x["ent"])})
                 continue
-        st = weekly_setup_at(W, k, kind) if k >= 0 else None
+        st = weekly_setup_at(W, k, kind) if k >= 0 else None; gate_off = False
+        if st is None and k >= 0 and not W["mk"][k]:
+            st = weekly_setup_at(W, k, kind, gate=False); gate_off = st is not None
         if st is None:
             continue
         if not done and any(a["h"][d] > st["trigger"] for d in np.flatnonzero(wk_of == k + 1)):
@@ -335,7 +337,7 @@ def _weekly_into(v: dict, sym: str, a: dict, W: dict, dates, T: int, sec_info: d
         v["setups"].append({"symbol": sym, "kind": kind, **sec_info, "close": round(float(a["c"][T]), 2), "trigger": round(trig, 2), "stop": round(stop, 2),
                             "risk_pct": round((trig - stop) / trig * 100, 2), "to_trigger_pct": round(float((trig / a["c"][T] - 1) * 100), 2), "vr": None,
                             "rs": None if W["rs"][k] != W["rs"][k] else int(round(float(W["rs"][k]) * 100)), "weeks": st["weeks"],
-                            "valid": "next week" if done else "this week"})
+                            "valid": "next week" if done else "this week", "gate_off": gate_off})
 
 
 def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], now, extra: list[dict] | None = None) -> dict:
@@ -375,7 +377,9 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                                              "stop": round(x["stop"], 2), "last": round(float(a["c"][T]), 2), "pnl_pct": round(float((a["c"][T] / x["entry"] - 1) * 100), 2),
                                              "ema20": round(float(a["e20"][T]), 2), "sell_next_open": bool(T - x["ent"] >= 2 and a["c"][T] < a["e20"][T]), "sessions": int(T - x["ent"])})
             if not (tr and tr[-1]["out"] == 2):
-                st = setup_at(a, T, cfg["kind"])
+                st = setup_at(a, T, cfg["kind"]); gate_off = False
+                if st is None and not a["mk"][T]:                                   # the market gate is off: still show the setup, marked (gate-off trades made about half as much)
+                    st = setup_at(a, T, cfg["kind"], gate=False); gate_off = st is not None
                 if st is not None and cfg.get("quality") and QUALITY["price_max"] and not a["c"][T] < QUALITY["price_max"]:
                     st = None                                                           # the combined book leaves out the stocks priced at the line or above
                 if st is not None:
@@ -384,7 +388,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                     out[key]["setups"].append({"min_volume": int(round(QUALITY["vol_min"] * vbase)) if cfg.get("quality") and vbase == vbase and vbase > 0 else None,"symbol": sym, "kind": st["kind"], **sec_info, "close": round(float(a["c"][T]), 2), "trigger": round(trig, 2), "stop": round(stop, 2),
                                                "risk_pct": round((trig - stop) / trig * 100, 2), "to_trigger_pct": round(float((trig / a["c"][T] - 1) * 100), 2),
                                                "vr": None if not (a["vavg"][T] == a["vavg"][T] and a["vavg"][T] > 0) else round(float(a["v"][T] / a["vavg"][T]), 2),
-                                               "rs": None if a["rs"][T] != a["rs"][T] else int(round(float(a["rs"][T]) * 100))})
+                                               "rs": None if a["rs"][T] != a["rs"][T] else int(round(float(a["rs"][T]) * 100)), "gate_off": gate_off})
     for x in extra or []:                                                        # the combined book also takes the leaders and the swing crossover (quality), with their own entries and exits
         if x["sym"] not in frames:
             continue

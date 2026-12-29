@@ -35,6 +35,9 @@ def test_a_power_gap_is_bought_above_the_gap_day_high_with_the_stop_under_its_lo
     tr = [t for t in mb.trades(a, "EP") if t["sig"] == 150]
     assert tr and tr[0]["ent"] == 151 and tr[0]["entry"] >= st["trigger"] - 1e-9 and tr[0]["stop"] >= tr[0]["entry"] * 0.9 - 1e-9
     assert mb.setup_at(mb._arrays(df, "GAP", _ctx(frames, up=False)), 150, "EP") is None                 # the market gate off: nothing
+    off = mb.setup_at(mb._arrays(df, "GAP", _ctx(frames, up=False)), 150, "EP", gate=False)                  # ...but the live orders can still show it (marked "Gate off")
+    assert off and off["trigger"] == st["trigger"] and off["stop_ref"] == st["stop_ref"]
+    assert not [t for t in mb.trades(mb._arrays(df, "GAP", _ctx(frames, up=False)), "EP") if t["sig"] == 150]   # the backtest still never takes it
 
 
 def test_the_stop_is_capped_and_never_closer_than_1_percent():
@@ -135,4 +138,13 @@ def test_the_page_has_the_weekly_view_with_weekly_charts():
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     for needle in ('<option value="WK">Weekly setups</option>', "function bkWeeklyChart(raw, tr)", '"Buy above (all week)"', 'id="bkExitTh"', '"10-week EMA - a weekly close under it sells the trade"',
                    '(spec.kind === "WMB" || spec.kind === "WVCP") ? bkWeeklyChart(raw, spec)'):
+        assert needle in p, needle
+
+
+def test_orders_show_even_when_the_market_gate_is_off_marked():
+    import inspect
+    assert inspect.signature(mb.setup_at).parameters["gate"].default is True
+    assert "gate" in inspect.signature(mb.weekly_setup_at).parameters
+    p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('"Gate off"', "r.gate_off", "Market gate off: the orders marked"):
         assert needle in p, needle
