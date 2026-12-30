@@ -1078,7 +1078,7 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
   +16% (+14 to +25%) against +13%; worst drawdown about -28% for both. A first test used the whole breakout day's volume for an intraday entry and looked far better - that was look-ahead
   and is not what was built. **The Rs 1,000 price line was dropped at your request (both the Combined book and the Weekly setups)**: without it, as one account from 2023 the Combined book
   was about +28% a year (range +18 to +38%) instead of +34%, from 2024 about +12% instead of +16%; the weekly setups about +29% a year from 2023 instead of +38%. The single-strategy views (Power Gap, momentum burst, tight-base breakout) keep their intraday buy-stops.
-* **Stocks list: 30-week average (31 Dec 2026)**: a column for the close against its 30-week average (completed weekly candles; an arrow for the average rising or
+* **Stocks list: 30-week average (31 Dec 2026)**: a "30-week average rising" filter (above where it was 4 weeks ago), a column for the close against its 30-week average (completed weekly candles; an arrow for the average rising or
   falling against 4 weeks ago) and a sort "Closest to the 30-week average" - for the weekly charts, with the 25% all-time-high filter.
 * **Stocks list: all-time high within 10% or 25% (31 Dec 2026)**: the all-time-high tick box is now a dropdown - Any, at or within 10%, at or within 25%
   (a saved tick carries over as 10%).
