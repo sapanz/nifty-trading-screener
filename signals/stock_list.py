@@ -2,6 +2,7 @@
 Published as stocks.json by the Price action build. One row per stock, as of the last close:
   sector / sector_ok   the sector's equal-weight index above its own rising 21-day average (sma_support.sector_flags; sector_known False: fewer than three stocks in the sector)
   vr                   the last session's volume against the average of the 20 sessions before it
+  ema21                the close against its 21-session exponential average (% above, negative = under)
   sma50 / sma200       the close against its 50- and 200-session simple averages (% above, negative = under)
   ath_pct              the close against the all-time high of the candles held (6 years; 0 = a close at the high)
 plus the close, the day's change, the 1-month and 3-month returns and the momentum rank. Nothing here is a trade signal: it is the list to filter.
@@ -39,7 +40,7 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
         mom = mrank[symbol].reindex(dates[-1:]).iloc[0] if symbol in mrank else np.nan
         rows.append({"symbol": symbol, "fo": symbol in fo, "sector": sec, "sector_known": sec in flags, "sector_ok": ok,
                      "close": round(last, 2), "chg_pct": _pct(last, c[-2]), "vr": None if not (base > 0 and v[-1] == v[-1]) else round(float(v[-1] / base), 2),
-                     "sma50": _pct(last, sma(50)), "sma200": _pct(last, sma(200)), "ath": round(float(h[ath_i]), 2), "ath_date": dates[ath_i].strftime("%Y-%m-%d"), "ath_pct": _pct(last, float(h[ath_i])),
+                     "ema21": _pct(last, float(df["close"].ewm(span=21, adjust=False).mean().iloc[-1])) if n >= 21 else None, "sma50": _pct(last, sma(50)), "sma200": _pct(last, sma(200)), "ath": round(float(h[ath_i]), 2), "ath_date": dates[ath_i].strftime("%Y-%m-%d"), "ath_pct": _pct(last, float(h[ath_i])),
                      "r1m": _pct(last, c[-22]) if n > 21 else None, "r3m": _pct(last, c[-64]) if n > 63 else None, "mom": None if mom != mom else int(round(float(mom) * 100)),
                      "asof": dates[-1].strftime("%Y-%m-%d")})
     rows.sort(key=lambda r: r["symbol"])

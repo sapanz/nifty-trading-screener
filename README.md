@@ -1078,6 +1078,8 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
   +16% (+14 to +25%) against +13%; worst drawdown about -28% for both. A first test used the whole breakout day's volume for an intraday entry and looked far better - that was look-ahead
   and is not what was built. **The Rs 1,000 price line was dropped at your request (both the Combined book and the Weekly setups)**: without it, as one account from 2023 the Combined book
   was about +28% a year (range +18 to +38%) instead of +34%, from 2024 about +12% instead of +16%; the weekly setups about +29% a year from 2023 instead of +38%. The single-strategy views (Power Gap, momentum burst, tight-base breakout) keep their intraday buy-stops.
+* **Stocks list: above the 21-day EMA (30 Dec 2026)**: a filter and a column for the close against its 21-day exponential moving average (`ema21`, % above),
+  next to the 50- and 200-day averages.
 * **Weekly setups gated on the sector (30 Dec 2026, `WEEKLY_GATE = "sector"`)**: the weekly setups trade while the stock's sector index is above its rising 21-day
   average at the week's close, in place of the market gate (no sector known: no setup). Research (2022-26, one account, median of 6 orderings): about +33% a year instead of +26%,
   from 2024 +20% instead of +18%, but the worst drawdown deeper - about -23% instead of -17%. The sector's weekly trend (30-week average) did badly and is not used. Orders formed
