@@ -250,12 +250,12 @@
       <label title="The close within 10% or 25% of the all-time high (the highest high of the 6 years of candles held)">All-time high <select id="stAth" aria-label="How close to the all-time high"><option value="any">Any</option><option value="10">at or within 10%</option><option value="25">at or within 25%</option></select></label>
       <label><input type="checkbox" id="stFo"> F&amp;O stocks only</label>
       <label>Search <input type="search" id="stQ" placeholder="Symbol or sector" aria-label="Search by symbol or sector" style="width:10em"></label>
-      <label>Sort by <select id="stSort" aria-label="Order of the table"><option value="sym">Symbol</option><option value="chg">Day's change</option><option value="vr">Volume (highest first)</option><option value="ath">Closest to the all-time high</option><option value="mom">Momentum (highest first)</option><option value="r3m">3-month return</option></select></label>
+      <label>Sort by <select id="stSort" aria-label="Order of the table"><option value="sym">Symbol</option><option value="chg">Day's change</option><option value="vr">Volume (highest first)</option><option value="ath">Closest to the all-time high</option><option value="w30">Closest to the 30-week average</option><option value="mom">Momentum (highest first)</option><option value="r3m">3-month return</option></select></label>
       <div class="mode" role="group" aria-label="List actions"><button type="button" id="stCopy" title="Copies the stocks listed below (with your filters) as NSE:SYMBOL-EQ, comma separated - the FYERS symbol format - to paste into a FYERS watchlist">Copy for FYERS</button><button type="button" id="stReset">Reset filters</button></div>
       <span id="stCopyMsg" class="mute"></span>
     </div>
     <div id="stNote" class="momBanner"></div>
-    <div class="tablewrap"><table id="stTable"><thead><tr><th>#</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Close</th><th>Day</th><th title="The last session's volume against the average of the 20 sessions before it">Volume</th><th title="The close against its 21-day exponential moving average">vs 21-day EMA</th><th title="The close against its 50-day average">vs 50-day avg</th><th title="The close against its 200-day average">vs 200-day avg</th><th title="The close against the all-time high of the candles held">vs all-time high</th><th>1 month</th><th>3 months</th></tr></thead><tbody id="stRows"></tbody></table></div>
+    <div class="tablewrap"><table id="stTable"><thead><tr><th>#</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Close</th><th>Day</th><th title="The last session's volume against the average of the 20 sessions before it">Volume</th><th title="The close against its 21-day exponential moving average">vs 21-day EMA</th><th title="The close against its 50-day average">vs 50-day avg</th><th title="The close against its 30-week average (weekly candles). The arrow: the average rising (up) or falling (down) against 4 weeks ago">vs 30-week avg</th><th title="The close against its 200-day average">vs 200-day avg</th><th title="The close against the all-time high of the candles held">vs all-time high</th><th>1 month</th><th>3 months</th></tr></thead><tbody id="stRows"></tbody></table></div>
   </section>
   <section id="todayView" aria-labelledby="tdH" hidden>
     <h2 id="tdH">Today <small id="tdAsof"></small></h2>
@@ -2029,7 +2029,7 @@
         && (athMax === null || (r.ath_pct !== null && r.ath_pct >= -athMax)) && (!state.stFo || r.fo) && (!q || r.symbol.indexOf(q) >= 0 || (r.sector || "").toUpperCase().indexOf(q) >= 0);
     });
     var nz = function (v, d0) { return v === null || v === undefined ? d0 : v; };
-    var key = { sym: null, chg: function (r) { return -nz(r.chg_pct, -999); }, vr: function (r) { return -nz(r.vr, -1); }, ath: function (r) { return -nz(r.ath_pct, -999); }, mom: function (r) { return -nz(r.mom, -1); }, r3m: function (r) { return -nz(r.r3m, -999); } }[state.stSort];
+    var key = { sym: null, chg: function (r) { return -nz(r.chg_pct, -999); }, vr: function (r) { return -nz(r.vr, -1); }, ath: function (r) { return -nz(r.ath_pct, -999); }, w30: function (r) { return r.wsma30 === null || r.wsma30 === undefined ? 999 : Math.abs(r.wsma30); }, mom: function (r) { return -nz(r.mom, -1); }, r3m: function (r) { return -nz(r.r3m, -999); } }[state.stSort];
     if (key) rows.sort(function (a, b) { return key(a) - key(b) || (a.symbol < b.symbol ? -1 : 1); });
     return rows;
   }
@@ -2039,7 +2039,7 @@
     if (state.stAth === true) state.stAth = "10"; else if (!state.stAth) state.stAth = "any";              // the old tick box (within 10%) carries over
     ["stSec", "stVol", "stSort", "stAth"].forEach(function (k) { $(k).value = state[k]; }); ["st21", "st50", "st200", "stFo"].forEach(function (k) { $(k).checked = !!state[k]; });
     var body = $("stRows"), d = state.stocks; body.textContent = "";
-    var note = function (t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: "12", "class": "mute" }, t)); body.appendChild(tr); };
+    var note = function (t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: "13", "class": "mute" }, t)); body.appendChild(tr); };
     if (d === undefined || d === null) { $("stCount").textContent = ""; $("stNote").textContent = ""; note("Loading…"); return; }
     if (!d) { $("stCount").textContent = ""; $("stNote").textContent = ""; $("pill").textContent = "Stock list not built yet"; note("Not built yet - the list arrives with the next Price action build."); return; }
     $("pill").className = "pill"; $("pill").textContent = "As of the " + shortDate(d.asof) + " close";
@@ -2056,7 +2056,10 @@
       tr.appendChild(el("td", { "class": r.sector_known && r.sector_ok ? "up" : "mute", title: r.sector_known ? (r.sector_ok ? "The sector's equal-weight index is above its own average and that average is rising" : "The sector does not meet the condition") : "Too few stocks in this sector to measure" }, (r.sector || "-") + (r.sector_known ? (r.sector_ok ? " \u2713" : " \u2717") : "")));
       tr.appendChild(el("td", null, paPx(r.close))); tr.appendChild(pc(r.chg_pct));
       tr.appendChild(r.vr === null ? el("td", { "class": "mute" }, "-") : el("td", r.vr >= 1.5 ? { style: "font-weight:700" } : null, r.vr.toFixed(1) + "\u00D7"));
-      tr.appendChild(r.ema21 === undefined ? el("td", { "class": "mute" }, "-") : pc(r.ema21)); tr.appendChild(pc(r.sma50)); tr.appendChild(pc(r.sma200));
+      tr.appendChild(r.ema21 === undefined ? el("td", { "class": "mute" }, "-") : pc(r.ema21)); tr.appendChild(pc(r.sma50));
+      var w3 = r.wsma30 === null || r.wsma30 === undefined ? el("td", { "class": "mute" }, "-") : pc(r.wsma30);
+      if (r.wsma30_up !== null && r.wsma30_up !== undefined) w3.appendChild(el("span", { "class": r.wsma30_up ? "up" : "down", title: r.wsma30_up ? "The 30-week average is rising" : "The 30-week average is falling" }, r.wsma30_up ? " \u2191" : " \u2193"));
+      tr.appendChild(w3); tr.appendChild(pc(r.sma200));
       tr.appendChild(r.ath_pct === null ? el("td", { "class": "mute" }, "-") : el("td", { "class": r.ath_pct >= -0.5 ? "up" : "", title: "All-time high " + paPx(r.ath) + " on " + shortDate(r.ath_date) + " " + r.ath_date.slice(2, 4) }, r.ath_pct >= 0 ? "at the high" : r.ath_pct.toFixed(1) + "%"));
       tr.appendChild(pc(r.r1m)); tr.appendChild(pc(r.r3m));
       body.appendChild(tr);

@@ -27,6 +27,9 @@ def test_every_stock_gets_one_row_with_the_averages_volume_and_the_all_time_high
     assert u["ath_pct"] == round((c[-1] / up["high"].max() - 1) * 100, 2) and -1.0 < u["ath_pct"] <= 0 and u["chg_pct"] > 0
     dn = next(r for r in d["rows"] if r["symbol"] == "DOWN")
     assert dn["ema21"] < 0 and dn["sma50"] < 0 and dn["ath_pct"] < -40 and dn["fo"] is False
+    wk = up["close"].resample("W-FRI").last().dropna(); wk = wk[wk.index <= up.index[-1]].to_numpy()   # the 30-week average of the COMPLETED weekly closes
+    assert u["wsma30"] == round((c[-1] / wk[-30:].mean() - 1) * 100, 2) and u["wsma30"] > 0 and u["wsma30_up"] is True
+    assert dn["wsma30"] < 0 and dn["wsma30_up"] is False                                               # 20 weeks of decline: under a falling average
     assert u["sector_known"] is False and u["sector_ok"] is False                                        # one stock per sector: too few to measure
 
 
@@ -42,7 +45,7 @@ def test_the_page_has_the_stocks_tab_after_today_with_the_filters_and_the_fyers_
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     assert p.index('id="modeToday"') < p.index('id="modeStocks"') < p.index('id="modeLive"')
     for needle in ('id="stocksView"', 'id="stSec"', 'id="stVol"', 'id="st21"', 'id="st50"', "r.ema21 > 0", 'id="st200"', 'id="stAth"', 'id="stCopy"', "function renderStocks()", "function stocksShown()", "function enterStocks()",
-                   'liveJson("stocks.json", "dashboard-setups")', 'name === "stocks.json" ? "stocks"', "r.ath_pct >= -athMax", '<option value="25">at or within 25%</option>', 'state.stAth = "10"', "r.sma50 > 0", "r.sma200 > 0", "fyersList(syms)", '$("stocksView").hidden = !sk'):
+                   'liveJson("stocks.json", "dashboard-setups")', 'name === "stocks.json" ? "stocks"', "r.ath_pct >= -athMax", '<option value="w30">Closest to the 30-week average</option>', "Math.abs(r.wsma30)", "vs 30-week avg", '<option value="25">at or within 25%</option>', 'state.stAth = "10"', "r.sma50 > 0", "r.sma200 > 0", "fyersList(syms)", '$("stocksView").hidden = !sk'):
         assert needle in p, needle
     b = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
     assert "stock_list.build(frames, sectors, fo" in b and 'OUT_DIR / "stocks.json"' in b
