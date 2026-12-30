@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import zlib
 from functools import lru_cache
@@ -58,10 +59,23 @@ def is_encrypted(obj) -> bool:
     return isinstance(obj, dict) and obj.get("enc") == 1 and "ct" in obj
 
 
+def _finite(obj):
+    """NaN / infinity -> None (JSON null). Python writes them as bare NaN, which is not JSON: the page's JSON.parse then rejects the WHOLE file and the view says
+    "Not built yet" (30 Dec 2026: one stock missing the last day's candle put NaN into leader_trades.json and momentum_book.json)."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _finite(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_finite(v) for v in obj]
+    return obj
+
+
 def dumps(obj) -> str:
-    """Compact JSON, encrypted when a dashboard password is configured."""
+    """Compact JSON, encrypted when a dashboard password is configured. Never writes NaN (see `_finite`)."""
     pw = password()
-    return json.dumps(encrypt(obj, pw) if pw else obj, separators=(",", ":"))
+    obj = _finite(obj)
+    return json.dumps(encrypt(obj, pw) if pw else obj, separators=(",", ":"), allow_nan=False)
 
 
 def loads(text: str | bytes):

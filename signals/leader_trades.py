@@ -50,6 +50,7 @@ def trades(frames: dict[str, pd.DataFrame], fo: set[str], hold: int = momentum.H
             out[didx.get_indexer(pd.DatetimeIndex(frames[s].index).normalize()), j] = f.to_numpy(float)
         return out
     O, H, L, C, V = mat("open"), mat("high"), mat("low"), mat("close"), mat("volume")
+    last_close = pd.DataFrame(C).ffill().to_numpy()[n - 1] if n else np.array([])     # each stock's own latest close (a stock missing the last day's candle keeps its previous one)
     prev = np.vstack([np.full((1, m), np.nan), C[:-1]])
     tr = np.maximum(H - L, np.maximum(np.abs(H - prev), np.abs(L - prev)))
     atr = pd.DataFrame(tr).rolling(momentum.ATR_DAYS).mean().to_numpy() / C * 100
@@ -125,11 +126,11 @@ def trades(frames: dict[str, pd.DataFrame], fo: set[str], hold: int = momentum.H
                 if end <= n - 1:
                     xi, xp, why = end, float(C[end, j]), "time"
                 else:
-                    xi, xp, why = n - 1, float(C[n - 1, j]), "open"
+                    xi, xp, why = n - 1, float(last_close[j]), "open"
             held_until[j] = xi if why != "open" else n + hold
             pct = (xp / e - 1) * 100 - (COST_PCT if why != "open" else 0)
             out.append({"symbol": syms[j], "sig": i, "ent": ent_i, "entry": e, "stop": float(stop0), "ext": xi, "exit": xp, "out": OUT.index(why), "pct": float(pct),
-                        "mv": mv_rank, "mom": mom_rank[j], "atr": float(atr[i, j]), "last": float(C[n - 1, j]), "sell_by": end})
+                        "mv": mv_rank, "mom": mom_rank[j], "atr": float(atr[i, j]), "last": float(last_close[j]), "sell_by": end})
     info = {"asof": dates[-1].strftime("%Y-%m-%d"), "market_up": bool(up[-1]), "leaders_today": leaders_today, "today": today}
     return out, [d.strftime("%Y-%m-%d") for d in dates], info
 

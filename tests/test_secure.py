@@ -46,3 +46,13 @@ def test_write_json(tmp_path, monkeypatch):
     monkeypatch.setenv(secure.ENV_VAR, "pw")
     secure.write_json(tmp_path / "f.json", {"k": list(range(50))})
     assert secure.loads((tmp_path / "f.json").read_text()) == {"k": list(range(50))}
+
+
+def test_nan_and_infinity_are_written_as_null_never_as_bare_nan(monkeypatch):
+    import json, math
+    from signals import secure
+    monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
+    monkeypatch.setattr(secure, "password", lambda: None)
+    text = secure.dumps({"rows": [[1, float("nan"), 2.5, float("inf")]], "x": (math.nan,), "ok": {"a": -math.inf}})
+    assert "NaN" not in text and "Infinity" not in text
+    assert json.loads(text) == {"rows": [[1, None, 2.5, None]], "x": [None], "ok": {"a": None}}
