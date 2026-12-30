@@ -247,7 +247,7 @@
       <label title="The close above its 21-day exponential moving average"><input type="checkbox" id="st21"> Above the 21-day EMA</label>
       <label><input type="checkbox" id="st50"> Above the 50-day average</label>
       <label><input type="checkbox" id="st200"> Above the 200-day average</label>
-      <label title="The close within 10% of the all-time high (the highest high of the 6 years of candles held)"><input type="checkbox" id="stAth"> At or near the all-time high (within 10%)</label>
+      <label title="The close within 10% or 25% of the all-time high (the highest high of the 6 years of candles held)">All-time high <select id="stAth" aria-label="How close to the all-time high"><option value="any">Any</option><option value="10">at or within 10%</option><option value="25">at or within 25%</option></select></label>
       <label><input type="checkbox" id="stFo"> F&amp;O stocks only</label>
       <label>Search <input type="search" id="stQ" placeholder="Symbol or sector" aria-label="Search by symbol or sector" style="width:10em"></label>
       <label>Sort by <select id="stSort" aria-label="Order of the table"><option value="sym">Symbol</option><option value="chg">Day's change</option><option value="vr">Volume (highest first)</option><option value="ath">Closest to the all-time high</option><option value="mom">Momentum (highest first)</option><option value="r3m">3-month return</option></select></label>
@@ -2013,7 +2013,7 @@
   }
 
   /* ---------- the Stocks tab (stocks.json, signals/stock_list.py): every stock of the universe with sector support, volume, the 50- and 200-day averages and the all-time high to filter on ---------- */
-  var ST_DEFAULTS = { stSec: "any", stVol: "any", st21: false, st50: false, st200: false, stAth: false, stFo: false, stSort: "sym" };
+  var ST_DEFAULTS = { stSec: "any", stVol: "any", st21: false, st50: false, st200: false, stAth: "any", stFo: false, stSort: "sym" };
   function enterStocks() {
     closeOi(); setMode("stocks");
     $("pill").className = "pill"; $("pill").textContent = "Loading the stock list…"; $("updated").textContent = "";
@@ -2023,9 +2023,10 @@
   function stocksShown() {
     var d = state.stocks; if (!d) return [];
     var vmin = state.stVol === "any" ? 0 : parseFloat(state.stVol), q = (state.stQ || "").trim().toUpperCase();
+    var athMax = state.stAth === "any" ? null : parseFloat(state.stAth);
     var rows = d.rows.filter(function (r) {
       return (state.stSec !== "yes" || r.sector_ok) && (!vmin || (r.vr !== null && r.vr >= vmin)) && (!state.st21 || (r.ema21 !== null && r.ema21 !== undefined && r.ema21 > 0)) && (!state.st50 || (r.sma50 !== null && r.sma50 > 0)) && (!state.st200 || (r.sma200 !== null && r.sma200 > 0))
-        && (!state.stAth || (r.ath_pct !== null && r.ath_pct >= -10)) && (!state.stFo || r.fo) && (!q || r.symbol.indexOf(q) >= 0 || (r.sector || "").toUpperCase().indexOf(q) >= 0);
+        && (athMax === null || (r.ath_pct !== null && r.ath_pct >= -athMax)) && (!state.stFo || r.fo) && (!q || r.symbol.indexOf(q) >= 0 || (r.sector || "").toUpperCase().indexOf(q) >= 0);
     });
     var nz = function (v, d0) { return v === null || v === undefined ? d0 : v; };
     var key = { sym: null, chg: function (r) { return -nz(r.chg_pct, -999); }, vr: function (r) { return -nz(r.vr, -1); }, ath: function (r) { return -nz(r.ath_pct, -999); }, mom: function (r) { return -nz(r.mom, -1); }, r3m: function (r) { return -nz(r.r3m, -999); } }[state.stSort];
@@ -2035,7 +2036,8 @@
   function renderStocks() {
     if (state.mode !== "stocks") return;
     Object.keys(ST_DEFAULTS).forEach(function (k) { if (state[k] === undefined) state[k] = ST_DEFAULTS[k]; });
-    ["stSec", "stVol", "stSort"].forEach(function (k) { $(k).value = state[k]; }); ["st21", "st50", "st200", "stAth", "stFo"].forEach(function (k) { $(k).checked = !!state[k]; });
+    if (state.stAth === true) state.stAth = "10"; else if (!state.stAth) state.stAth = "any";              // the old tick box (within 10%) carries over
+    ["stSec", "stVol", "stSort", "stAth"].forEach(function (k) { $(k).value = state[k]; }); ["st21", "st50", "st200", "stFo"].forEach(function (k) { $(k).checked = !!state[k]; });
     var body = $("stRows"), d = state.stocks; body.textContent = "";
     var note = function (t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: "12", "class": "mute" }, t)); body.appendChild(tr); };
     if (d === undefined || d === null) { $("stCount").textContent = ""; $("stNote").textContent = ""; note("Loading…"); return; }
@@ -3935,7 +3937,7 @@
     copyText(text).then(function () { msg.textContent = "Copied " + syms.length + " stocks for FYERS"; }).catch(function () { msg.textContent = ""; window.prompt("Copy this list (Ctrl+C) and paste it into FYERS:", text); });
     setTimeout(function () { msg.textContent = ""; }, 6000);
   });
-  [["stSec", "value"], ["stVol", "value"], ["stSort", "value"], ["st21", "checked"], ["st50", "checked"], ["st200", "checked"], ["stAth", "checked"], ["stFo", "checked"]].forEach(function (c) { $(c[0]).addEventListener("change", function (e) { state[c[0]] = e.target[c[1]]; save(); renderStocks(); }); });
+  [["stSec", "value"], ["stVol", "value"], ["stSort", "value"], ["st21", "checked"], ["st50", "checked"], ["st200", "checked"], ["stAth", "value"], ["stFo", "checked"]].forEach(function (c) { $(c[0]).addEventListener("change", function (e) { state[c[0]] = e.target[c[1]]; save(); renderStocks(); }); });
   $("stQ").addEventListener("input", function (e) { state.stQ = e.target.value; renderStocks(); });
   $("stReset").addEventListener("click", function () { Object.keys(ST_DEFAULTS).forEach(function (k) { state[k] = ST_DEFAULTS[k]; }); state.stQ = ""; $("stQ").value = ""; save(); renderStocks(); });
   $("stCopy").addEventListener("click", function () {

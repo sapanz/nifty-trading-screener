@@ -42,7 +42,7 @@ def test_the_page_has_the_stocks_tab_after_today_with_the_filters_and_the_fyers_
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     assert p.index('id="modeToday"') < p.index('id="modeStocks"') < p.index('id="modeLive"')
     for needle in ('id="stocksView"', 'id="stSec"', 'id="stVol"', 'id="st21"', 'id="st50"', "r.ema21 > 0", 'id="st200"', 'id="stAth"', 'id="stCopy"', "function renderStocks()", "function stocksShown()", "function enterStocks()",
-                   'liveJson("stocks.json", "dashboard-setups")', 'name === "stocks.json" ? "stocks"', "r.ath_pct >= -10", "r.sma50 > 0", "r.sma200 > 0", "fyersList(syms)", '$("stocksView").hidden = !sk'):
+                   'liveJson("stocks.json", "dashboard-setups")', 'name === "stocks.json" ? "stocks"', "r.ath_pct >= -athMax", '<option value="25">at or within 25%</option>', 'state.stAth = "10"', "r.sma50 > 0", "r.sma200 > 0", "fyersList(syms)", '$("stocksView").hidden = !sk'):
         assert needle in p, needle
     b = (Path(__file__).resolve().parent.parent / "scripts" / "build_dashboard_setups.py").read_text()
     assert "stock_list.build(frames, sectors, fo" in b and 'OUT_DIR / "stocks.json"' in b
