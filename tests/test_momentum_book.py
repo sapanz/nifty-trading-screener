@@ -60,7 +60,7 @@ def test_the_account_sizes_from_the_stop_caps_the_position_and_reports_the_month
 def test_build_has_the_four_strategies_with_their_own_sizing_and_the_robust_range():
     frames = {"GAP": _frame(np.linspace(100, 110, 320), gap_at=200), "B": _frame(np.linspace(80, 120, 320)), "C": _frame(np.linspace(60, 70, 320))}
     d = mb.build(frames, {"GAP": "X", "B": "X", "C": "X"}, {"GAP"}, pd.Timestamp("2026-12-20"))
-    assert d["order"] == ["PG", "MB", "VCP", "BOOK", "WK"] and d["cols"] == mb.COLS
+    assert d["order"] == ["PG", "MB", "VCP", "BOOK", "WK", "ATH"] and d["cols"] == mb.COLS
     for k in d["order"]:
         v = d["strategies"][k]
         assert {"setups", "held", "rows", "portfolio", "settings", "name", "kinds"} <= set(v) and v["settings"]["rate"] == 15.0
@@ -136,8 +136,8 @@ def test_the_weekly_setups_read_completed_weeks_and_trade_on_daily_bars():
 
 def test_the_page_has_the_weekly_view_with_weekly_charts():
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
-    for needle in ('<option value="WK">Weekly setups</option>', "function bkWeeklyChart(raw, tr)", '"Buy above (all week)"', 'id="bkExitTh"', '"10-week EMA - a weekly close under it sells the trade"',
-                   '(spec.kind === "WMB" || spec.kind === "WVCP") ? bkWeeklyChart(raw, spec)'):
+    for needle in ('<option value="WK">Weekly setups</option>', "function bkWeeklyChart(raw, tr)", '"Buy above (all week)"', 'id="bkExitTh"', '(athr ? "30-week average" : "10-week EMA") + " - a weekly close under it sells the trade"',
+                   '(spec.kind === "WMB" || spec.kind === "WVCP" || spec.kind === "ATHR") ? bkWeeklyChart(raw, spec)'):
         assert needle in p, needle
 
 
@@ -170,4 +170,34 @@ def test_the_weekly_setups_are_gated_on_the_stocks_sector_not_the_market():
     assert not any(mb._weekly(df, "UP", ctx)["mk"])                                                    # without a sector gate it falls back to the market gate
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     for needle in ('"Sector off"', "traded only while the stock's SECTOR is in an uptrend", "var wkGate = state.bkStrat === \"WK\""):
+        assert needle in p, needle
+
+
+def _ath_weeks(retest_low=98.0, retest_vol=2000.0, red=False, breadth=70.0, fail=False):
+    """Hand-made weekly candles: a high of 100 at week 40, a base under it, a weekly close of 106 above it at week 70, a pullback week, then the retest candle at week 72."""
+    n = 73
+    o = np.full(n, 90.0); h = np.full(n, 92.0); l = np.full(n, 88.0); c = np.full(n, 91.0); v = np.full(n, 1000.0)
+    h[40] = 100.0
+    o[70], h[70], l[70], c[70] = 92.0, 107.0, 91.0, 106.0
+    o[71], h[71], l[71], c[71] = 106.0, 106.5, 99.0, 99.5 if not fail else 85.0
+    o[72], h[72], l[72], c[72] = (101.0, 104.0, retest_low, 103.0) if not red else (104.0, 104.5, retest_low, 101.0)
+    v[72] = retest_vol
+    return {"wO": o, "wH": h, "wL": l, "wC": c, "wV": v, "ph": np.maximum.accumulate(np.r_[-np.inf, h[:-1]]), "br": np.full(n, breadth)}
+
+
+def test_the_ath_retest_needs_a_green_higher_volume_candle_near_the_old_high_after_a_weekly_close_above_it():
+    st = mb.ath_setup_at(_ath_weeks(), 72)
+    assert st and st["kind"] == "ATHR" and st["level"] == 100.0 and st["brk"] == 70 and abs(st["trigger"] - 104.0 * 1.001) < 1e-9 and abs(st["stop"] - 98.0 * 0.999) < 1e-9
+    assert mb.ath_setup_at(_ath_weeks(retest_vol=900.0), 72) is None                  # less volume than the week before
+    assert mb.ath_setup_at(_ath_weeks(red=True), 72) is None                           # a red candle
+    assert mb.ath_setup_at(_ath_weeks(retest_low=89.0), 72) is None                    # the low 11% under the old high: not near it
+    assert mb.ath_setup_at(_ath_weeks(fail=True), 72) is None                          # the breakout failed (a close 15% under the old high)
+    assert mb.ath_setup_at(_ath_weeks(breadth=40.0), 72) is None and mb.ath_setup_at(_ath_weeks(breadth=40.0), 72, gate=False)   # the market-breadth gate
+    assert mb.ATH["near"] == 0.09 and mb.ATH["breadth"] == 60.0 and mb.STRATS["ATH"]["kind"] == "ATHR" and "ATHR" in mb.KINDS
+
+
+def test_the_page_has_the_ath_retest_view():
+    p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('<option value="ATH">ATH retest (weekly)</option>', '["PG", "MB", "VCP", "BOOK", "WK", "ATH"]', "ATH: \"ATH retest (weekly chart)", 'spec.kind === "ATHR"',
+                   'var athr = tr.kind === "ATHR";', "line(athr ? s30 : e10", "d.ath_breadth"):
         assert needle in p, needle

@@ -30,13 +30,19 @@ from signals import sma_support
 
 EPOCH = pd.Timestamp("2000-01-01")
 COST_PCT = 0.10
-KINDS = ("EP", "MB", "VCP", "LD", "SX", "WMB", "WVCP")
+KINDS = ("EP", "MB", "VCP", "LD", "SX", "WMB", "WVCP", "ATHR")
 NAMES = {"EP": "Episodic pivot", "MB": "Momentum burst", "VCP": "Trend template + tight base", "LD": "High-range leader", "SX": "Swing crossover (quality)",
-         "WMB": "Weekly momentum burst", "WVCP": "Weekly trend template + tight base"}
+         "WMB": "Weekly momentum burst", "WVCP": "Weekly trend template + tight base", "ATHR": "All-time-high breakout retest"}
 # The weekly setups (Dec 2026): signals on COMPLETED weekly candles, the buy-stop live through the next week, stops and fills on daily bars, out at the next open after a weekly
 # close under the 10-week EMA; only stocks under WEEKLY_PRICE_MAX at the signal week's close (research: about +38% a year from 2023 with a -15% worst drawdown, no volume rule).
 WEEKLY_GATE = "sector"        # the weekly setups trade when the stock's SECTOR is in an uptrend, not the whole market (30 Dec 2026 research, 2022-26: about +33% a year instead of +26%,
                               # from 2024 +20% instead of +18%; the worst drawdown deeper, about -23% instead of -17%). "market" restores the market gate.
+ATH = dict(base_min=8, window=10, near=0.09, fail=0.90, min_hist=52, breadth=60.0)
+# The ATH retest (weekly, 31 Dec 2026, your rules): a weekly CLOSE above the previous all-time high (set 8+ weeks earlier); within 10 weeks a GREEN weekly candle near that old high
+# (its low within 9% of it, the close no more than 9% under it) on MORE volume than the week before; buy above that candle's high the next week; NO stop - out at the next open after a
+# weekly close under the 30-week average. Traded while 60%+ of the stocks close above their own 30-week average (`wbreadth`). The candle's low sizes the trade only.
+# Research (843 stocks, Jan 2022 - Nov 2026, one account 1% risk / 10 positions / 20% max): about +17% a year (15-19%), worst drawdown about -21%; 2022 -3%, 2023 +43%, 2024 +55%,
+# 2025 -13%, 2026 +11%; ~100 trades a year, half win, median trade about 0%, average +24% (a few very large winners).
 WEEKLY_ADR_MIN = 3.0          # the weekly setups need a 20-day average daily range of 3%+ at the week's close (29 Dec 2026 research: about +29% a year from 2022 instead of +26%, +19% from 2024 instead of +16%, the same -17% drawdown)
 WEEKLY_PRICE_MAX = None         # no price line (removed at your request: with Rs 1,000 it was about +38% a year from 2023 instead of +29%)
 P = dict(ep_gap=0.08, ep_look=60, ep_stop=10.0, mb_rank=0.98, adr_min=4.0, flag_n=5, flag_max=12.0, vcp_rs=0.90, base=10, wide=40, tight_max=12.0, contract=0.6, max_stop=8.0, trail=20,
@@ -56,13 +62,15 @@ def context(frames: dict[str, pd.DataFrame]) -> dict:
     wrank = lambda n: (wclose / wclose.shift(n) - 1).rank(axis=1, pct=True)            # noqa: E731
     return {"market_up": (idx > s50) & (s50 > s50.shift(10)), "index": idx, "rs": rs,
             "r21": (close / close.shift(21) - 1).rank(axis=1, pct=True), "r63": (close / close.shift(63) - 1).rank(axis=1, pct=True),
-            "w13": wrank(13), "w26": wrank(26), "wrs": (wrank(26) * 0.6 + wrank(52) * 0.4).rank(axis=1, pct=True)}
+            "w13": wrank(13), "w26": wrank(26), "wrs": (wrank(26) * 0.6 + wrank(52) * 0.4).rank(axis=1, pct=True),
+            "wbreadth": (wclose > wclose.rolling(30).mean()).sum(axis=1) / wclose.notna().sum(axis=1).replace(0, np.nan) * 100}
 
 
 def _weekly(df: pd.DataFrame, sym: str, ctx: dict, gate: pd.Series | None = None) -> dict:
     """The stock's weekly candles (Friday-stamped) and what the weekly setups read from them; `wk_of` maps every daily bar to its week."""
     dates = pd.DatetimeIndex(df.index).normalize()
-    w = df.set_axis(dates).resample("W-FRI").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    agg = {"open": "first", "high": "max", "low": "min", "close": "last", **({"volume": "sum"} if "volume" in df else {})}
+    w = df.set_axis(dates).resample("W-FRI").agg(agg).dropna(subset=["open", "high", "low", "close"])
     wd = w.index
     wk_of = np.searchsorted(wd.values, dates.values, side="left")
     adr_d = pd.Series((df["high"].to_numpy(float) / df["low"].to_numpy(float) - 1) * 100).rolling(20).mean().to_numpy()
@@ -74,6 +82,8 @@ def _weekly(df: pd.DataFrame, sym: str, ctx: dict, gate: pd.Series | None = None
             "s10": pd.Series(wC).rolling(10).mean().to_numpy(), "s30": pd.Series(wC).rolling(30).mean().to_numpy(), "s40": pd.Series(wC).rolling(40).mean().to_numpy(),
             "hi52": pd.Series(wH).rolling(52).max().to_numpy(), "wr": pd.Series((wH / wL - 1) * 100).rolling(10).mean().to_numpy(),
             "r13": col("w13"), "r26": col("w26"), "rs": col("wrs"), "wk_of": wk_of, "adr": adr,
+            "wV": w["volume"].to_numpy(float) if "volume" in w else np.full(len(wd), np.nan), "ph": np.maximum.accumulate(np.r_[-np.inf, wH[:-1]]),
+            "br": ctx["wbreadth"].reindex(wd).to_numpy(float) if "wbreadth" in ctx else np.full(len(wd), np.nan),
             "mk": [bool(ctx["market_up"].asof(d)) if len(ctx["market_up"]) else False for d in wd] if gate is None else
                   [bool(gate.iloc[i]) if (i := gate.index.searchsorted(d, side="right") - 1) >= 0 else False for d in wd]}
     # `gate` (WEEKLY_GATE = "sector"): the stock's sector index above its rising 21-day average at the week's close, in place of the market gate (no sector known: no setup)
@@ -104,6 +114,58 @@ def weekly_setup_at(W: dict, k: int, kind: str, gate: bool = True) -> dict | Non
     if (bh - bl) / bh * 100 <= 15 and (bh - bl) <= 0.6 * ph and wC[k] >= bh * 0.95:
         return {"kind": "WVCP", "trigger": bh * 1.001, "stop": max(bl * 0.999, bh * 1.001 * 0.88), "weeks": 5}
     return None
+
+
+def ath_setup_at(W: dict, k: int, gate: bool = True) -> dict | None:
+    """The ATH retest on the completed week k (see ATH): {trigger, stop (the candle's low - sizing only), level (the old high), brk (the breakout week)} or None."""
+    wO, wH, wL, wC, wV, ph = W["wO"], W["wH"], W["wL"], W["wC"], W["wV"], W["ph"]
+    if k < ATH["min_hist"] + 1 or (gate and not W["br"][k] >= ATH["breadth"]):
+        return None
+    if not (wC[k] > wO[k] and wV[k] > wV[k - 1]):
+        return None                                                              # a green candle on more volume than the week before
+    for b in range(k - 1, max(ATH["min_hist"], k - ATH["window"]) - 1, -1):    # the latest breakout in the last 10 weeks
+        if not (wC[b] > ph[b] and wC[b - 1] <= ph[b - 1]):
+            continue
+        lvl = ph[b]
+        if b - int(np.argmax(wH[:b])) < ATH["base_min"] or (wC[b + 1:k + 1] < lvl * ATH["fail"]).any():
+            return None                                                          # too recent an old high, or the breakout failed since
+        lo, hi = lvl * (1 - ATH["near"]), lvl * (1 + ATH["near"])
+        if lo <= wL[k] <= hi and wC[k] >= lo:
+            return {"kind": "ATHR", "trigger": wH[k] * 1.001, "stop": wL[k] * 0.999, "level": float(lvl), "brk": b, "weeks": k - b}
+        return None
+    return None
+
+
+def ath_trades(a: dict, W: dict) -> list[dict]:
+    """Every ATH retest trade in one stock: filled in the week after the candle above its high (at the trigger or the open; cancelled if the candle's low breaks first); one trade per
+    breakout; out at the next open after a weekly close under the 30-week average (no stop)."""
+    O, H, L, C, n = a["o"], a["h"], a["l"], a["c"], a["n"]
+    wk_of, wC, s30 = W["wk_of"], W["wC"], W["s30"]
+    out, busy, used = [], -1, set()
+    for k in range(ATH["min_hist"] + 1, len(wC) - 1):
+        st = ath_setup_at(W, k)
+        if st is None or st["brk"] in used:
+            continue
+        e = None
+        for d in np.flatnonzero(wk_of == k + 1):
+            if H[d] > st["trigger"]:
+                e = int(d); break
+            if L[d] <= st["stop"]:
+                break                                                            # the candle's low broke before the buy: the setup is spent
+        if e is None or e <= busy:
+            continue
+        entry = max(O[e], st["trigger"])
+        ext, px, why = n - 1, C[n - 1], 2
+        for d in range(e, n - 1):
+            j = wk_of[d]
+            if wk_of[d + 1] != j and j < len(wC) and not np.isnan(s30[j]) and wC[j] < s30[j]:
+                ext, px, why = d + 1, O[d + 1], 1; break
+        used.add(st["brk"])
+        sig = int(np.flatnonzero(wk_of == k)[-1])
+        out.append({"kind": "ATHR", "sig": sig, "ent": e, "entry": float(entry), "stop": float(st["stop"]), "ext": ext, "exit": float(px), "out": why,
+                    "pct": float((px / entry - 1) * 100 - COST_PCT), "held": int(ext - e), "vr": None})
+        busy = ext if why != 2 else n
+    return out
 
 
 def weekly_trades(a: dict, W: dict, kind: str) -> list[dict]:
@@ -298,6 +360,7 @@ STRATS = {                                                                      
     "VCP": {"name": "Tight-base breakout", "kind": "VCP", "settings": {"risk": 1.0, "slots": 15, "max_pos": 40.0, "lev": 1.5}},
     "BOOK": {"name": "Combined book", "kind": None, "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}, "quality": False},   # the volume rule (QUALITY) is off: back to the unfiltered book on request (29 Dec 2026)
     "WK": {"name": "Weekly setups", "kind": "WEEKLY", "settings": {"risk": 1.5, "slots": 15, "max_pos": 40.0, "lev": 1.0}},
+    "ATH": {"name": "ATH retest (weekly)", "kind": "ATHR", "settings": {"risk": 1.0, "slots": 10, "max_pos": 20.0, "lev": 1.0}},
 }
 # The combined book's quality rule for its three setups (Dec 2026 research, 2021-26 and again on 2023-26 alone): take a breakout only when the breakout day's volume is at least
 # VOL_MIN x its 20-day average (a price line PRICE_MAX was tested and dropped) - known only at the close, so the trade is bought AT THAT CLOSE (and only when the
@@ -351,6 +414,40 @@ def _weekly_into(v: dict, sym: str, a: dict, W: dict, dates, T: int, sec_info: d
                             "valid": "next week" if done else "this week", "gate_off": gate_off})
 
 
+def _ath_into(v: dict, sym: str, a: dict, W: dict, dates, T: int, sec_info: dict, symbols: list, day) -> None:
+    """The ATH retest view's rows, position held and order for one stock (orders from the last COMPLETED week, as in `_weekly_into`)."""
+    wk_of, wC, s30 = W["wk_of"], W["wC"], W["s30"]
+    done = dates[-1].weekday() == 4
+    k = len(wC) - 1 if done else len(wC) - 2
+    tr = ath_trades(a, W)
+    if tr:
+        if sym not in symbols:
+            symbols.append(sym)
+        idx = symbols.index(sym)
+        for x in tr:
+            v["rows"].append([idx, KINDS.index("ATHR"), day(dates[x["sig"]]), day(dates[x["ent"]]), round(x["entry"], 2), round(x["stop"], 2), day(dates[x["ext"]]), round(x["exit"], 2),
+                              x["out"], round(x["pct"], 2), x["held"], None])
+        x = tr[-1]
+        if x["out"] == 2:
+            line = s30[k] if k >= 0 and not np.isnan(s30[k]) else float("nan")
+            v["held"].append({"symbol": sym, "kind": "ATHR", **sec_info, "entry_date": dates[x["ent"]].strftime("%Y-%m-%d"), "entry": round(x["entry"], 2), "stop": round(x["stop"], 2),
+                              "last": round(float(a["c"][T]), 2), "pnl_pct": round(float((a["c"][T] / x["entry"] - 1) * 100), 2), "ema20": None if line != line else round(float(line), 2),
+                              "exit_line": "30-week average", "sell_next_open": bool(done and wC[-1] < s30[-1]), "sessions": int(T - x["ent"])})
+            return
+    st = ath_setup_at(W, k) if k >= 0 else None; gate_off = False
+    if st is None and k >= 0 and not W["br"][k] >= ATH["breadth"]:
+        st = ath_setup_at(W, k, gate=False); gate_off = st is not None
+    if st is None:
+        return
+    if not done and any(a["h"][d] > st["trigger"] or a["l"][d] <= st["stop"] for d in np.flatnonzero(wk_of == k + 1)):
+        return                                                                   # this week already bought it, or broke the candle's low
+    trig, stop = float(st["trigger"]), float(st["stop"])
+    v["setups"].append({"symbol": sym, "kind": "ATHR", **sec_info, "close": round(float(a["c"][T]), 2), "trigger": round(trig, 2), "stop": round(stop, 2),
+                        "risk_pct": round((trig - stop) / trig * 100, 2), "to_trigger_pct": round(float((trig / a["c"][T] - 1) * 100), 2), "vr": None,
+                        "rs": None if W["rs"][k] != W["rs"][k] else int(round(float(W["rs"][k]) * 100)), "weeks": st["weeks"], "level": round(st["level"], 2),
+                        "valid": "next week" if done else "this week", "gate_off": gate_off})
+
+
 def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str], now, extra: list[dict] | None = None) -> dict:
     """momentum_book.json: for each of STRATS - today's setups (orders for the next session), the trades still held, every past trade and the account backtest."""
     ctx = context(frames)
@@ -369,11 +466,11 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
         sec_info = {"fo": sym in fo, "sector": sec, "sector_known": sec in flags, "sector_ok": bool(sec in flags and sma_support._asof(flags[sec]["d"], dates[-1]))}
         W = None
         for key, cfg in STRATS.items():
-            if cfg["kind"] == "WEEKLY":
+            if cfg["kind"] in ("WEEKLY", "ATHR"):
                 if W is None:
                     sec_gate = (flags[sec]["d"] if sec in flags else pd.Series(False, index=dates[:1])) if WEEKLY_GATE == "sector" else None
                     W = _weekly(df, sym, ctx, sec_gate)
-                _weekly_into(out[key], sym, a, W, dates, T, sec_info, symbols, day)
+                (_weekly_into if cfg["kind"] == "WEEKLY" else _ath_into)(out[key], sym, a, W, dates, T, sec_info, symbols, day)
                 continue
             tr = trades(a, cfg["kind"])
             taken = [q for q in (quality_close(a, x) for x in tr) if q] if cfg.get("quality") else tr
@@ -434,5 +531,6 @@ def build(frames: dict[str, pd.DataFrame], sectors: dict[str, str], fo: set[str]
                 v["portfolio"]["bench"] = [[d.strftime("%Y-%m"), round(float(x), 1)] for d, x in mi.items() if d.strftime("%Y-%m") in {e[0] for e in v["portfolio"]["equity"]}]
     mk = ctx["market_up"]
     return {"asof": None if asof is None else asof.strftime("%Y-%m-%d"), "updated_at": now.isoformat(), "universe": len(frames), "market_ok": bool(len(mk) and mk.iloc[-1]),
+            "ath_breadth": None if not len(ctx["wbreadth"].dropna()) else round(float(ctx["wbreadth"].dropna().iloc[-1]), 1), "ath_breadth_min": ATH["breadth"],
             "names": NAMES, "kinds": list(KINDS), "params": P, "cols": COLS, "out": OUT, "symbols": symbols, "fo": [s for s in symbols if s in fo],
             "sectors": {s: sectors.get(s) for s in symbols}, "order": list(STRATS), "strategies": out, "quality": QUALITY}
