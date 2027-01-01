@@ -196,6 +196,17 @@
   #obChart svg { width: 100%; height: auto; display: block; } #obChart text { fill: var(--muted); font-size: 11px; }
   .whyList { margin: 8px 0 0; padding-left: 18px; font-size: 13px; } .whyList li { margin: 2px 0; }
   footer { padding: 0 16px 24px; color: var(--muted); font-size: 12px; max-width: 900px; }
+  #stChart { margin: 6px 0 12px; }
+  .stcRow { display: grid; grid-template-columns: minmax(10em, 19em) 1fr 11em; align-items: center; gap: 10px; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+  .stcRow:hover { background: var(--chip); }
+  .stcRow.on { background: var(--chip); box-shadow: inset 0 0 0 2px var(--accent); }
+  .stcName { text-align: right; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stcTrack { position: relative; height: 16px; }
+  .stcTotal { position: absolute; left: 0; top: 0; bottom: 0; background: var(--line); border-radius: 0 4px 4px 0; }
+  .stcBar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; }
+  .stcLbl { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stcKey { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.9em; margin: 0 0 6px; }
+  .stcKey i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
 </style>
 </head>
 <body>
@@ -252,11 +263,12 @@
       <label><input type="checkbox" id="stFo"> F&amp;O stocks only</label>
       <label>Search <input type="search" id="stQ" placeholder="Symbol or sector" aria-label="Search by symbol or sector" style="width:10em"></label>
       <label>Sort by <select id="stSort" aria-label="Order of the table"><option value="sym">Symbol</option><option value="chg">Day's change</option><option value="vr">Volume (highest first)</option><option value="ath">Closest to the all-time high</option><option value="w30">Closest to the 30-week average</option><option value="mom">Momentum (highest first)</option><option value="r3m">3-month return</option></select></label>
-      <label title="Groups the stocks that pass your filters by sector: which sectors have the most stocks near their all-time highs, for sector rotation. Click a sector to see its stocks">Group by <select id="stGroup" aria-label="Group the table"><option value="none">None</option><option value="sector">Sector (most stocks)</option><option value="sectorPct">Sector (highest share)</option></select></label>
+      <label title="Charts the stocks that pass your filters by sector: which sectors have the most stocks near their all-time highs, for sector rotation. Click a sector's bar to list its stocks">Group by <select id="stGroup" aria-label="Group the table"><option value="none">None</option><option value="sector">Sector (most stocks)</option><option value="sectorPct">Sector (highest share)</option></select></label>
       <div class="mode" role="group" aria-label="List actions"><button type="button" id="stCopy" title="Copies the stocks listed below (with your filters) as NSE:SYMBOL-EQ, comma separated - the FYERS symbol format - to paste into a FYERS watchlist">Copy for FYERS</button><button type="button" id="stReset">Reset filters</button></div>
       <span id="stCopyMsg" class="mute"></span>
     </div>
     <div id="stNote" class="momBanner"></div>
+    <div id="stChart" hidden></div>
     <div class="tablewrap"><table id="stTable"><thead><tr><th>#</th><th>Stock</th><th title="The sector's equal-weight index (the stocks of that sector in the universe, three at least) is above its own average and that average is rising">Sector</th><th>Close</th><th>Day</th><th title="The last session's volume against the average of the 20 sessions before it">Volume</th><th title="The close against its 21-day exponential moving average">vs 21-day EMA</th><th title="The close against its 50-day average">vs 50-day avg</th><th title="The close against its 30-week average (weekly candles). The arrow: the average rising (up) or falling (down) against 4 weeks ago">vs 30-week avg</th><th title="The close against its 200-day average">vs 200-day avg</th><th title="The close against the all-time high of the candles held">vs all-time high</th><th>1 month</th><th>3 months</th></tr></thead><tbody id="stRows"></tbody></table></div>
   </section>
   <section id="todayView" aria-labelledby="tdH" hidden>
@@ -2043,6 +2055,7 @@
     var body = $("stRows"), d = state.stocks; body.textContent = "";
     var note = function (t) { var tr = el("tr"); tr.appendChild(el("td", { colspan: "13", "class": "mute" }, t)); body.appendChild(tr); };
     if (d === undefined || d === null) { $("stCount").textContent = ""; $("stNote").textContent = ""; note("Loading…"); return; }
+    $("stChart").hidden = true;
     if (!d) { $("stCount").textContent = ""; $("stNote").textContent = ""; $("pill").textContent = "Stock list not built yet"; note("Not built yet - the list arrives with the next Price action build."); return; }
     $("pill").className = "pill"; $("pill").textContent = "As of the " + shortDate(d.asof) + " close";
     var rows = stocksShown();
@@ -2066,28 +2079,44 @@
       tr.appendChild(pc(r.r1m)); tr.appendChild(pc(r.r3m));
       return tr;
     };
-    if (state.stGroup === "none" || !rows.length) { rows.forEach(function (r, i) { body.appendChild(stockRow(r, i)); }); return; }
-    // Grouped by sector: each sector's share of its own stocks that pass the filters, and how many of the whole sector sit near the all-time high - for sector rotation
+    if (state.stGroup === "none" || !rows.length) { $("stChart").hidden = true; rows.forEach(function (r, i) { body.appendChild(stockRow(r, i)); }); return; }
+    // Grouped by sector: a bar chart of the sectors (the stocks that pass the filters, against all the sector's stocks); clicking a bar lists that sector's stocks below
     var all = {}, grp = {}, nearN = function (list, p) { return list.filter(function (r) { return r.ath_pct !== null && r.ath_pct >= -p; }).length; };
     d.rows.forEach(function (r) { var k = r.sector || "Unknown"; (all[k] = all[k] || []).push(r); });
     rows.forEach(function (r) { var k = r.sector || "Unknown"; (grp[k] = grp[k] || []).push(r); });
+    var byShare = state.stGroup === "sectorPct";
     var secs = Object.keys(grp).map(function (k) { return { name: k, rows: grp[k], total: all[k].length, share: grp[k].length / all[k].length, n10: nearN(all[k], 10), n25: nearN(all[k], 25), r0: all[k][0] }; });
-    secs.sort(state.stGroup === "sectorPct" ? function (a, b) { return b.share - a.share || b.rows.length - a.rows.length; } : function (a, b) { return b.rows.length - a.rows.length || b.share - a.share; });
-    state.stOpen = state.stOpen || {};
+    secs.sort(byShare ? function (a, b) { return b.share - a.share || b.rows.length - a.rows.length; } : function (a, b) { return b.rows.length - a.rows.length || b.share - a.share; });
+    if (state.stPick && !grp[state.stPick]) state.stPick = null;
+    var maxTot = Math.max.apply(null, secs.map(function (g) { return g.total; }));
+    var ch = $("stChart"); ch.textContent = ""; ch.hidden = false;
+    var key = el("div", { "class": "stcKey mute" });
+    var k1 = el("span"); k1.appendChild(el("i", { style: "background:var(--up)" })); k1.appendChild(document.createTextNode("passes your filters, sector support \u2713")); key.appendChild(k1);
+    var k2 = el("span"); k2.appendChild(el("i", { style: "background:var(--flat)" })); k2.appendChild(document.createTextNode("passes your filters, no sector support")); key.appendChild(k2);
+    if (!byShare) { var k3 = el("span"); k3.appendChild(el("i", { style: "background:var(--line)" })); k3.appendChild(document.createTextNode("the rest of the sector's stocks")); key.appendChild(k3); }
+    key.appendChild(el("span", null, byShare ? "Bar = share of the sector's stocks that pass. Click a bar to list its stocks." : "Click a bar to list its stocks."));
+    ch.appendChild(key);
     secs.forEach(function (g) {
-      var open = !!state.stOpen[g.name], tr = el("tr", { "class": "stGrp", style: "cursor:pointer;background:var(--card2, rgba(0,0,0,0.035))", title: "Click to " + (open ? "hide" : "show") + " this sector's stocks" });
-      var td = el("td", { colspan: "13", style: "text-align:left" });
-      td.appendChild(el("span", { style: "display:inline-block;width:1.2em" }, open ? "\u25BE" : "\u25B8"));
-      td.appendChild(el("b", null, g.name));
-      if (g.r0.sector_known) td.appendChild(el("span", { "class": g.r0.sector_ok ? "up" : "down", title: g.r0.sector_ok ? "Sector support: its equal-weight index is above its rising average" : "No sector support" }, g.r0.sector_ok ? " \u2713 support" : " \u2717 no support"));
-      td.appendChild(el("span", null, " \u00B7 "));
-      td.appendChild(el("b", null, g.rows.length + " of " + g.total));
-      td.appendChild(el("span", { "class": "mute" }, " stocks pass your filters (" + Math.round(100 * g.share) + "%) \u00B7 whole sector: " + g.n10 + " within 10% of the all-time high, " + g.n25 + " within 25%"));
-      tr.appendChild(td);
-      tr.addEventListener("click", function () { state.stOpen[g.name] = !open; renderStocks(); });
-      body.appendChild(tr);
-      if (open) g.rows.forEach(function (r, i) { body.appendChild(stockRow(r, i)); });
+      var ok = g.r0.sector_known && g.r0.sector_ok;
+      var row = el("div", { "class": "stcRow" + (state.stPick === g.name ? " on" : ""), role: "button", tabindex: "0",
+        title: g.name + ": " + g.rows.length + " of its " + g.total + " stocks pass your filters (" + Math.round(100 * g.share) + "%). Whole sector: " + g.n10 + " within 10% of the all-time high, " + g.n25 + " within 25%. " + (g.r0.sector_known ? (g.r0.sector_ok ? "Sector support: yes." : "Sector support: no.") : "Too few stocks to measure sector support.") });
+      row.appendChild(el("div", { "class": "stcName" }, g.name + (g.r0.sector_known ? (g.r0.sector_ok ? " \u2713" : " \u2717") : "")));
+      var tk = el("div", { "class": "stcTrack" });
+      if (!byShare) tk.appendChild(el("div", { "class": "stcTotal", style: "width:" + (100 * g.total / maxTot).toFixed(1) + "%" }));
+      tk.appendChild(el("div", { "class": "stcBar", style: "background:var(" + (ok ? "--up" : "--flat") + ");width:" + (byShare ? 100 * g.share : 100 * g.rows.length / maxTot).toFixed(1) + "%;min-width:3px" }));
+      row.appendChild(tk);
+      var lb = el("div", { "class": "stcLbl" }); lb.appendChild(el("b", null, String(g.rows.length))); lb.appendChild(el("span", { "class": "mute" }, " of " + g.total + " \u00B7 " + Math.round(100 * g.share) + "%"));
+      row.appendChild(lb);
+      var pick = function () { state.stPick = state.stPick === g.name ? null : g.name; renderStocks(); if (state.stPick) $("stTable").scrollIntoView({ behavior: "smooth", block: "start" }); };
+      row.addEventListener("click", pick); row.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+      ch.appendChild(row);
     });
+    if (!state.stPick) { note("Click a sector's bar above to list its stocks."); return; }
+    var g0 = secs.filter(function (g) { return g.name === state.stPick; })[0];
+    var hd = el("tr"), htd = el("td", { colspan: "13", style: "text-align:left;font-weight:700" }, g0.name + " \u2014 " + g0.rows.length + " of " + g0.total + " stocks pass your filters (" + Math.round(100 * g0.share) + "%) \u00B7 whole sector: " + g0.n10 + " within 10% of the all-time high, " + g0.n25 + " within 25% ");
+    var clr = el("button", { type: "button", style: "margin-left:8px" }, "Show the chart only"); clr.addEventListener("click", function () { state.stPick = null; renderStocks(); $("stChart").scrollIntoView({ behavior: "smooth", block: "start" }); });
+    htd.appendChild(clr); hd.appendChild(htd); body.appendChild(hd);
+    g0.rows.forEach(function (r, i) { body.appendChild(stockRow(r, i)); });
   }
   /* ---------- the Momentum book (momentum_book.json, signals/momentum_book.py): the Power Gap, the momentum burst, the tight-base breakout and the combined book - today's orders
      with share counts, the positions held and each strategy's trades run as one account ---------- */
@@ -3982,7 +4011,7 @@
   $("stQ").addEventListener("input", function (e) { state.stQ = e.target.value; renderStocks(); });
   $("stReset").addEventListener("click", function () { Object.keys(ST_DEFAULTS).forEach(function (k) { state[k] = ST_DEFAULTS[k]; }); state.stQ = ""; $("stQ").value = ""; save(); renderStocks(); });
   $("stCopy").addEventListener("click", function () {
-    var syms = stocksShown().map(function (r) { return r.symbol; }), msg = $("stCopyMsg");
+    var syms = stocksShown().filter(function (r) { return state.stGroup === "none" || !state.stPick || (r.sector || "Unknown") === state.stPick; }).map(function (r) { return r.symbol; }), msg = $("stCopyMsg");   // a picked sector: just its stocks
     if (!syms.length) { msg.textContent = "Nothing listed to copy."; return; }
     var text = fyersList(syms);
     copyText(text).then(function () { msg.textContent = "Copied " + syms.length + " stocks for FYERS"; }).catch(function () { msg.textContent = ""; window.prompt("Copy this list (Ctrl+C) and paste it into FYERS:", text); });

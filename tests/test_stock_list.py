@@ -54,5 +54,5 @@ def test_the_page_has_the_stocks_tab_after_today_with_the_filters_and_the_fyers_
 def test_the_stocks_tab_can_group_the_filtered_stocks_by_sector():
     p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
     for needle in ('id="stGroup"', '<option value="sector">Sector (most stocks)</option>', '<option value="sectorPct">Sector (highest share)</option>', 'stGroup: "none"',
-                   '["stGroup", "value"]', "stGroup: state.stGroup", "state.stOpen[g.name] = !open", "within 10% of the all-time high"):
+                   '["stGroup", "value"]', "stGroup: state.stGroup", "state.stPick = state.stPick === g.name ? null : g.name", "id=\"stChart\"", "within 10% of the all-time high"):
         assert needle in p, needle
