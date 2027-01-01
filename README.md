@@ -1078,6 +1078,8 @@ progressive exposure, Kullamagi's episodic pivots and momentum bursts, Darvas's 
   +16% (+14 to +25%) against +13%; worst drawdown about -28% for both. A first test used the whole breakout day's volume for an intraday entry and looked far better - that was look-ahead
   and is not what was built. **The Rs 1,000 price line was dropped at your request (both the Combined book and the Weekly setups)**: without it, as one account from 2023 the Combined book
   was about +28% a year (range +18 to +38%) instead of +34%, from 2024 about +12% instead of +16%; the weekly setups about +29% a year from 2023 instead of +38%. The single-strategy views (Power Gap, momentum burst, tight-base breakout) keep their intraday buy-stops.
+* **Stocks list: group by sector (1 Jan 2027, `stGroup`)**: "Group by" groups the stocks that pass the filters by sector - by count or by the share of the
+  sector's own stocks - each sector showing its sector support and how many of its stocks are within 10% / 25% of the all-time high; click a sector to see its stocks. For sector rotation.
 * **ATH retest (weekly) strategy (31 Dec 2026, `ATH`, `ath_setup_at` / `ath_trades`)**: Swing > Momentum book > "ATH retest (weekly)". A weekly close above the previous
   all-time high (set 8+ weeks earlier); within 10 weeks a green weekly candle near that old high (low within 9%) on more volume than the week before; buy above its high the next
   week; no stop - out at the next open after a weekly close under the 30-week average (the candle's low only sizes the trade). Traded while 60%+ of stocks close above their
