@@ -56,3 +56,29 @@ def test_the_stocks_tab_can_group_the_filtered_stocks_by_sector():
     for needle in ('id="stGroup"', '<option value="sector">Sector (most stocks)</option>', '<option value="sectorPct">Sector (highest share)</option>', 'stGroup: "none"',
                    '["stGroup", "value"]', "stGroup: state.stGroup", "state.stPick = state.stPick === g.name ? null : g.name", "id=\"stChart\"", "within 10% of the all-time high"):
         assert needle in p, needle
+
+
+def _weeks(closes, highs=None, vols=None):
+    idx = pd.date_range("2024-01-05", periods=len(closes), freq="W-FRI")
+    c = np.asarray(closes, float); h = np.asarray(highs if highs is not None else c * 1.01, float)
+    return pd.DataFrame({"open": c * 0.99, "high": h, "low": c * 0.97, "close": c, "volume": np.asarray(vols if vols is not None else np.full(len(c), 1000.0), float)}, index=idx)
+
+
+def test_a_strong_weekly_breakout_closes_well_above_the_old_high_on_volume_and_a_weak_one_does_not():
+    base = [100.0] * 5 + [120.0] + [105.0] * 20              # the old high 120 (high 121.2) set 20+ weeks before
+    strong = sl.breakout(_weeks(base + [130.0], vols=[1000.0] * 26 + [3000.0]))
+    assert strong and strong["weeks"] == 0 and strong["level"] == 121.2 and strong["pts"] >= 2 and strong["strong"] and not strong["failed"]
+    weak = sl.breakout(_weeks(base + [122.0, 121.5], highs=[x * 1.01 for x in base] + [122.5, 122.0]))
+    assert weak and weak["weeks"] == 1 and weak["pts"] <= 1 and not weak["strong"]
+    failed = sl.breakout(_weeks(base + [130.0, 110.0], vols=[1000.0] * 26 + [3000.0, 1000.0]))
+    assert failed["strong"] and failed["failed"]
+    assert sl.breakout(_weeks([100.0] * 26 + [101.0])) is None or sl.breakout(_weeks([100.0] * 26 + [101.0]))["weeks"] == 0   # a flat line: no real old high to clear
+
+
+def test_the_stocks_tab_has_the_weekly_sector_test_and_the_breakout_column():
+    p = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text()
+    for needle in ('id="stSecTf"', '<option value="w">Weekly (30-week)</option>', "r.sector_wok === true", 'id="stBo"', '<option value="hold">Strong and holding</option>',
+                   "function stBoOk(r)", '<option value="bo">Latest breakout (strong first)</option>', ">Breakout</th>", '" fell back"'):
+        assert needle in p, needle
+    s = (Path(__file__).resolve().parent.parent / "signals" / "stock_list.py").read_text()
+    assert '"sector_wok": wok, "bo": breakout(wb)' in s
